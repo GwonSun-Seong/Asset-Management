@@ -1584,7 +1584,7 @@ export default function ParkingGame({ addToast = null }) {
 
                 <div className="flex items-center gap-4">
                     {/* 모드 선택 탭 */}
-                    <div className="hidden md:flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
+                    <div className="flex flex-wrap items-center bg-slate-950 p-1 rounded-xl border border-slate-800 text-xs font-semibold">
                         <button
                             type="button"
                             onClick={() => initStage(stageNumber, 'parallel')}

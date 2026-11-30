@@ -4611,9 +4611,14 @@ window.AdminDashboardModal = ({ isOpen, onClose, supabase, showSuggestionButton,
             
             // [추가] 공지사항 푸시 발송 요청 (Cloudflare가 키를 자동 주입하여 GCP VM으로 전달)
             try {
+                const { data: sessionData } = await supabase.auth.getSession();
+                const accessToken = sessionData?.session?.access_token;
                 await fetch('/toss-api/api/push-notice', {
                     method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
+                    headers: {
+                        'Content-Type': 'application/json',
+                        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
+                    },
                     body: JSON.stringify({ content: noticeContent })
                 });
             } catch (err) {

@@ -1090,13 +1090,13 @@ export default function TaxSettlementPreview({
         const excessOf25m = Math.max(0, cappedTargetDeductions - 25000000); // 2,500만원 초과액
 
         const rawTotalIncomeDeductions = personalDeduction + socialInsuranceDeduction + totalHousingDeduction + cardDeduction + otherIncomeDeductions;
-        const totalIncomeDeductions = Math.max(0, rawTotalIncomeDeductions - excessOf25m);
+        let totalIncomeDeductions = Math.max(0, rawTotalIncomeDeductions - excessOf25m);
 
         // 종합소득 과세표준 = 근로소득금액 - 인적공제 - 연금보험료공제 - 특별소득공제 - 그 밖의 소득공제 + 소득공제 종합한도 초과액
-        const taxableIncome = Math.max(0, earnedIncomeAmount - rawTotalIncomeDeductions + excessOf25m);
+        let taxableIncome = Math.max(0, earnedIncomeAmount - rawTotalIncomeDeductions + excessOf25m);
 
         // 산출세액
-        const calculatedTax = Math.round(calcBaseTax(taxableIncome));
+        let calculatedTax = Math.round(calcBaseTax(taxableIncome));
 
         // 6. 세액감면 (조특법 제30조 중소기업 취업자 감면 등)
         let smeReductionWon = 0;
@@ -1109,11 +1109,11 @@ export default function TaxSettlementPreview({
         }
 
         // 세액감면 차감 후 잔여 산출세액
-        const taxAfterReduction = Math.max(0, calculatedTax - smeReductionWon);
+        let taxAfterReduction = Math.max(0, calculatedTax - smeReductionWon);
 
         // 7. 세액공제
         // 7-1. 근로소득 세액공제 (중소기업 감면 시 비례 차감 공식 적용)
-        const earnedIncomeCredit = Math.round(calcEarnedIncomeTaxCredit(calculatedTax, salaryWon, smeReductionWon));
+        let earnedIncomeCredit = Math.round(calcEarnedIncomeTaxCredit(calculatedTax, salaryWon, smeReductionWon));
 
         // 7-2. 자녀세액공제 ('26년 기준 9세 이상 기본공제 대상 자녀 + 출생/입양)
         let childCredit9Plus = 0;
@@ -1190,12 +1190,37 @@ export default function TaxSettlementPreview({
         }
 
         // 표준세액공제 (13만원) 비교 분석
-        const itemizedBenefitTotal = insuranceCredit + medicalCredit + educationCredit + donationCredit + rentCredit;
+        const jotukDonationCredit = (donationCalc.polTotalCredit || 0) + (donationCalc.htTotalCredit || 0);
+        const incomeTaxDonationCredit = Math.max(0, donationCredit - jotukDonationCredit);
+        const stdCappedTarget = cardDeduction + yellowUmbrellaDeduction + employeeStockContributionDeduction + nationalGrowthFundDeduction;
+        const stdExcess25m = Math.max(0, stdCappedTarget - 25000000);
+        const stdRawIncomeDeductions = personalDeduction + pensionInsuranceDeduction + cardDeduction + otherIncomeDeductions;
+        const stdTaxableIncome = Math.max(0, earnedIncomeAmount - stdRawIncomeDeductions + stdExcess25m);
+        const stdCalculatedTax = Math.round(calcBaseTax(stdTaxableIncome));
+        const stdSmeReduction = smeReductionType === 'youth_90' ? Math.min(Math.round(stdCalculatedTax * 0.90), 2000000) : smeReductionType === 'general_70' ? Math.min(Math.round(stdCalculatedTax * 0.70), 2000000) : smeReductionType === 'custom' ? Math.min(Math.round(Number(customSmeReduction || 0) * 10000), stdCalculatedTax) : 0;
+        const stdTaxAfterReduction = Math.max(0, stdCalculatedTax - stdSmeReduction);
+        const stdEarnedIncomeCredit = Math.round(calcEarnedIncomeTaxCredit(stdCalculatedTax, salaryWon, stdSmeReduction));
+        const itemizedBenefitTotal = Math.max(0, stdCalculatedTax - calculatedTax) + insuranceCredit + medicalCredit + educationCredit + incomeTaxDonationCredit + rentCredit;
         const standardCreditWon = 130000;
-        const isStandardCreditAdvantageous = itemizedBenefitTotal < standardCreditWon;
+        const itemizedTaxCredit = Math.min(taxAfterReduction, earnedIncomeCredit + totalChildCredit + marriageCredit + totalPensionCredit + insuranceCredit + medicalCredit + educationCredit + donationCredit + rentCredit);
+        const itemizedFinalIncomeTax = Math.max(0, taxAfterReduction - itemizedTaxCredit);
+        const stdTaxCredit = Math.min(stdTaxAfterReduction, stdEarnedIncomeCredit + totalChildCredit + marriageCredit + totalPensionCredit + standardCreditWon + jotukDonationCredit);
+        const stdFinalIncomeTax = Math.max(0, stdTaxAfterReduction - stdTaxCredit);
+        const isStandardCreditAdvantageous = stdFinalIncomeTax < itemizedFinalIncomeTax;
+        const appliedStandardCredit = isStandardCreditAdvantageous ? standardCreditWon : 0;
+        if (isStandardCreditAdvantageous) {
+            totalIncomeDeductions = Math.max(0, stdRawIncomeDeductions - stdExcess25m);
+            taxableIncome = stdTaxableIncome;
+            calculatedTax = stdCalculatedTax;
+            smeReductionWon = stdSmeReduction;
+            taxAfterReduction = stdTaxAfterReduction;
+            earnedIncomeCredit = stdEarnedIncomeCredit;
+        }
 
         // 총 세액공제 (감면 후 잔여 산출세액 한도 내)
-        const rawTotalTaxCredit = earnedIncomeCredit + totalChildCredit + marriageCredit + totalPensionCredit + insuranceCredit + medicalCredit + educationCredit + donationCredit + rentCredit;
+        const rawTotalTaxCredit = isStandardCreditAdvantageous
+            ? (earnedIncomeCredit + totalChildCredit + marriageCredit + totalPensionCredit + standardCreditWon + jotukDonationCredit)
+            : (earnedIncomeCredit + totalChildCredit + marriageCredit + totalPensionCredit + insuranceCredit + medicalCredit + educationCredit + donationCredit + rentCredit);
         const totalTaxCredit = Math.min(taxAfterReduction, rawTotalTaxCredit);
 
         // 8. 최종 결정세액
@@ -1292,6 +1317,8 @@ export default function TaxSettlementPreview({
             donationCalc,
             rentCredit,
             standardCreditWon,
+            appliedStandardCredit,
+            jotukDonationCredit,
             isStandardCreditAdvantageous,
             itemizedBenefitTotal,
             totalTaxCredit,
@@ -1899,7 +1926,9 @@ export default function TaxSettlementPreview({
                                         <td className="py-1.5 px-3 font-bold border-r border-slate-200 dark:border-slate-750">⑥ 세액공제 합계</td>
                                         <td className="py-1.5 px-3 font-mono font-bold text-right border-r border-slate-200 dark:border-slate-750 text-emerald-600 dark:text-emerald-400">-{formatKRW(taxCalculation.totalTaxCredit)}</td>
                                         <td className="py-1.5 px-3 text-[11px] text-slate-500">
-                                            근로({formatKRW(taxCalculation.earnedIncomeCredit)}) + 자녀({formatKRW(taxCalculation.totalChildCredit)}){taxCalculation.marriageCredit > 0 ? ` + 혼인(${formatKRW(taxCalculation.marriageCredit)})` : ''} + 연금/ISA({formatKRW(taxCalculation.totalPensionCredit)}) + 보험({formatKRW(taxCalculation.insuranceCredit)}) + 의료({formatKRW(taxCalculation.medicalCredit)}) + 교육({formatKRW(taxCalculation.educationCredit)}) + 기부({formatKRW(taxCalculation.donationCredit)}){taxCalculation.rentCredit > 0 ? ` + 월세(${formatKRW(taxCalculation.rentCredit)})` : ''}
+                                            {taxCalculation.isStandardCreditAdvantageous
+                                                ? `근로(${formatKRW(taxCalculation.earnedIncomeCredit)}) + 자녀(${formatKRW(taxCalculation.totalChildCredit)})${taxCalculation.marriageCredit > 0 ? ` + 혼인(${formatKRW(taxCalculation.marriageCredit)})` : ''} + 연금/ISA(${formatKRW(taxCalculation.totalPensionCredit)}) + 표준세액공제(${formatKRW(taxCalculation.appliedStandardCredit)})${taxCalculation.jotukDonationCredit > 0 ? ` + 고향/정치기부(${formatKRW(taxCalculation.jotukDonationCredit)})` : ''}`
+                                                : `근로(${formatKRW(taxCalculation.earnedIncomeCredit)}) + 자녀(${formatKRW(taxCalculation.totalChildCredit)})${taxCalculation.marriageCredit > 0 ? ` + 혼인(${formatKRW(taxCalculation.marriageCredit)})` : ''} + 연금/ISA(${formatKRW(taxCalculation.totalPensionCredit)}) + 보험(${formatKRW(taxCalculation.insuranceCredit)}) + 의료(${formatKRW(taxCalculation.medicalCredit)}) + 교육(${formatKRW(taxCalculation.educationCredit)}) + 기부(${formatKRW(taxCalculation.donationCredit)})${taxCalculation.rentCredit > 0 ? ` + 월세(${formatKRW(taxCalculation.rentCredit)})` : ''}`}
                                         </td>
                                     </tr>
                                     <tr className="bg-slate-100/70 dark:bg-slate-800/60 font-black">

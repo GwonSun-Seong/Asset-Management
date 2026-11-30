@@ -2350,6 +2350,13 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                 setIsCloudLoaded(false);
                 // [보안] 로그아웃 시 저장된 API 키도 삭제
                 localStorage.removeItem('asset_gemini_api_key');
+                localStorage.removeItem('toss_client_id');
+                localStorage.removeItem('toss_client_secret');
+                localStorage.removeItem('toss_access_token');
+                localStorage.removeItem('toss_token_expiry');
+                localStorage.removeItem('asset_additional_tax_settlement');
+                localStorage.removeItem('asset_additional_tax_settlement_time');
+                localStorage.removeItem('asset_tax_settlement_scenarios');
                 // [추가] 로그아웃 시 보안 키 세션 및 상태 초기화 (보안 강화)
                 setUserSecretKey('');
                 sessionStorage.removeItem('assetDashboardSecretKey');
@@ -3107,9 +3114,14 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
 
                     // [추가] 관리자에게 실시간 웹 푸시 알림 발송
                     try {
+                        const { data: sessionData } = await supabase.auth.getSession();
+                        const accessToken = sessionData?.session?.access_token;
                         fetch('/toss-api/api/push-notice', {
                             method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
+                            headers: {
+                                'Content-Type': 'application/json',
+                                ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {})
+                            },
                             body: JSON.stringify({
                                 target: 'admin',
                                 title: '📬 새 사용자 의견 도착',
