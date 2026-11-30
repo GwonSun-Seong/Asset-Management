@@ -133,7 +133,31 @@ class SoundFx {
             osc.stop(this.ctx.currentTime + 0.2);
         } catch (e) {}
     }
+
+    playBeep(level = 1) {
+        if (!this.ctx) return;
+        try {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            const freq = level >= 3 ? 1320 : level === 2 ? 1050 : 820;
+            const dur = level >= 3 ? 0.045 : 0.06;
+            osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+            gain.gain.setValueAtTime(0.06, this.ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + dur);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start();
+            osc.stop(this.ctx.currentTime + dur);
+        } catch (e) {}
+    }
 }
+
+const VEHICLE_SPECS = {
+    compact: { id: 'compact', label: '경차', emoji: '🚙', length: 44, width: 25, accel: 0.036, maxSpeed: 0.90, maxReverse: -0.65, turnSpeed: 0.045, bonus: 0, bodyColor: '#38bdf8', borderColor: '#0284c7' },
+    sedan: { id: 'sedan', label: '세단', emoji: '🚗', length: 56, width: 30, accel: 0.032, maxSpeed: 0.85, maxReverse: -0.60, turnSpeed: 0.038, bonus: 0, bodyColor: '#fbbf24', borderColor: '#b45309' },
+    suv: { id: 'suv', label: '대형 SUV', emoji: '🚐', length: 68, width: 34, accel: 0.029, maxSpeed: 0.80, maxReverse: -0.56, turnSpeed: 0.033, bonus: 5, bodyColor: '#a855f7', borderColor: '#6b21a8' }
+};
 
 const sound = new SoundFx();
 
@@ -227,9 +251,9 @@ function drawVehicle(ctx, v, isPlayer = false, gameState = 'playing', keys = {})
             ctx.fillRect(-hl + 8, wheelY - 2, 10, 4);
         });
 
-        // 메인 바디
-        ctx.fillStyle = gameState === 'crashed' ? '#991b1b' : '#fbbf24';
-        ctx.strokeStyle = '#b45309';
+        // 메인 바디 (선택된 차종 컬러 반영)
+        ctx.fillStyle = gameState === 'crashed' ? '#991b1b' : (v.bodyColor || '#fbbf24');
+        ctx.strokeStyle = v.borderColor || '#b45309';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.roundRect(-hl, -hw, v.length, v.width, 6);
@@ -418,6 +442,28 @@ function drawVehicle(ctx, v, isPlayer = false, gameState = 'playing', keys = {})
         ctx.fillRect(-hl, -hw + 2, 3, 4);
         ctx.fillRect(-hl, hw - 6, 3, 4);
 
+    } else if (v.type === 'pillar') {
+        // [지하주차장 콘크리트 기둥 + 노랑/검정 안전 경고 띠]
+        ctx.fillStyle = '#475569';
+        ctx.strokeStyle = '#94a3b8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-hl, -hw, v.length, v.width, 3);
+        ctx.fill();
+        ctx.stroke();
+
+        // 하단/테두리 노란 안전 띠
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([5, 4]);
+        ctx.strokeRect(-hl + 3, -hw + 3, v.length - 6, v.width - 6);
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#fef08a';
+        ctx.font = 'bold 9px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('B2', 0, 0);
     } else {
         // [기본 중형 세단]
         ctx.fillStyle = v.color || '#475569';
@@ -449,7 +495,9 @@ function drawVehicle(ctx, v, isPlayer = false, gameState = 'playing', keys = {})
 export default function ParkingGame({ addToast = null }) {
     const canvasRef = useRef(null);
     const [gameState, setGameState] = useState('ready'); // 'ready' | 'playing' | 'crashed' | 'success' | 'timeover'
-    const [parkingMode, setParkingMode] = useState('parallel'); // 'parallel' | 'perpendicular' | 'diagonal'
+    const [parkingMode, setParkingMode] = useState('parallel'); // 'parallel' | 'perpendicular' | 'diagonal' | 'pillar'
+    const [vehicleType, setVehicleType] = useState('sedan'); // 'compact' | 'sedan' | 'suv'
+    const [telemetry, setTelemetry] = useState({ gear: 'N', speedKmh: 0, frontDist: 99, rearDist: 99, alignPct: 0 });
     const [timeLeft, setTimeLeft] = useState(30.0);
     const [scoreInfo, setScoreInfo] = useState(null);
     const [warningMsg, setWarningMsg] = useState('');
@@ -494,14 +542,19 @@ export default function ParkingGame({ addToast = null }) {
         canvasH: 520,
         lastTime: 0,
         lastTickSecond: 30,
+        lastBeepTime: 0,
+        sensor: { frontDist: 99, rearDist: 99 },
         mode: 'parallel'
     });
 
-    // 스테이지 생성: 3가지 모드 (평행 주차, T자 직각 주차, 사선 주차)
-    const initStage = useCallback((stage = 1, forceMode = null) => {
-        const modes = ['parallel', 'perpendicular', 'diagonal'];
+    // 스테이지 생성: 4가지 모드 (평행, T자 직각, 사선, 지하주차장 기둥)
+    const initStage = useCallback((stage = 1, forceMode = null, forceVehicle = null) => {
+        const modes = ['parallel', 'perpendicular', 'diagonal', 'pillar'];
         const mode = forceMode || modes[(stage - 1) % modes.length];
+        const vType = forceVehicle || vehicleType;
+        const vSpec = VEHICLE_SPECS[vType] || VEHICLE_SPECS.sedan;
         setParkingMode(mode);
+        if (forceVehicle) setVehicleType(forceVehicle);
 
         const cw = 840;
         const ch = 520;
@@ -644,7 +697,7 @@ export default function ParkingGame({ addToast = null }) {
                 turnSpeed: 0.038
             };
 
-        } else {
+        } else if (mode === 'diagonal') {
             // ==========================================
             // 3. 사선 주차 (Diagonal 45° Parking - 휴게소 스타일)
             // ==========================================
@@ -705,6 +758,97 @@ export default function ParkingGame({ addToast = null }) {
                 friction: 0.80,
                 turnSpeed: 0.038
             };
+        } else if (mode === 'pillar') {
+            // ==========================================
+            // 4. 지하주차장 기둥 하드코어 코스 (Pillar B2)
+            // ==========================================
+            const slotLength = 104;
+            const slotWidth = 64;
+            const totalCols = 6;
+            const startX = 115;
+            const spacingX = slotWidth + 52; // 기둥 공간 확보
+            const targetRow = Math.random() > 0.5 ? 0 : 1;
+            const targetCol = Math.floor(Math.random() * (totalCols - 2)) + 1;
+            const targetY = targetRow === 0 ? 100 : 255;
+
+            newTargetSlot = {
+                x: startX + targetCol * spacingX,
+                y: targetY,
+                length: slotLength,
+                width: slotWidth,
+                targetAngle: Math.PI / 2,
+                mode: 'pillar',
+                label: '지하 B2 기둥 주차 구역'
+            };
+
+            // 기둥 배치 (슬롯 사이사이 콘크리트 기둥)
+            [0, 1].forEach(row => {
+                const curY = row === 0 ? 100 : 255;
+                for (let col = 0; col < totalCols; col++) {
+                    if (col < totalCols - 1) {
+                        // 슬롯 사이마다 콘크리트 기둥 배치
+                        cars.push({
+                            x: startX + col * spacingX + slotWidth / 2 + 26,
+                            y: curY + (row === 0 ? 22 : -22),
+                            length: 28,
+                            width: 28,
+                            angle: 0,
+                            type: 'pillar',
+                            label: '지하주차장 콘크리트 기둥'
+                        });
+                    }
+                    if (row === targetRow && col === targetCol) continue;
+                    const isAdjacent = (row === targetRow && (col === targetCol - 1 || col === targetCol + 1));
+                    if (isAdjacent || Math.random() < 0.78) {
+                        const tmplList = [
+                            { type: 'suv', length: 68, width: 34, color: '#334155' },
+                            { type: 'sedan', length: 60, width: 31, color: '#1d4ed8' },
+                            { type: 'compact', length: 48, width: 28, color: '#06b6d4' }
+                        ];
+                        const tmpl = tmplList[(col + row) % tmplList.length];
+                        cars.push({
+                            x: startX + col * spacingX,
+                            y: curY,
+                            length: tmpl.length,
+                            width: tmpl.width,
+                            angle: Math.PI / 2,
+                            type: tmpl.type,
+                            color: tmpl.color,
+                            label: `주차 차량 #${col + 1}`
+                        });
+                    }
+                }
+            });
+
+            playerCar = {
+                x: 110,
+                y: 445,
+                length: 56,
+                width: 30,
+                angle: 0,
+                speed: 0,
+                accel: 0.032,
+                maxSpeed: 0.85,
+                maxReverse: -0.60,
+                friction: 0.80,
+                turnSpeed: 0.038
+            };
+        }
+
+        // 선택된 차종(경차/세단/대형 SUV) 스펙 일괄 반영
+        if (playerCar) {
+            playerCar = {
+                ...playerCar,
+                length: vSpec.length,
+                width: vSpec.width,
+                accel: vSpec.accel,
+                maxSpeed: vSpec.maxSpeed,
+                maxReverse: vSpec.maxReverse,
+                turnSpeed: vSpec.turnSpeed,
+                bodyColor: vSpec.bodyColor,
+                borderColor: vSpec.borderColor,
+                vehicleType: vType
+            };
         }
 
         gameRef.current = {
@@ -723,8 +867,9 @@ export default function ParkingGame({ addToast = null }) {
         setScoreInfo(null);
         setWarningMsg('');
         setIsInsideZone(false);
+        setTelemetry({ gear: 'N', speedKmh: 0, frontDist: 99, rearDist: 99, alignPct: 0 });
         setGameState('ready');
-    }, []);
+    }, [vehicleType]);
 
     // P 키 누름 또는 화면 P 버튼 클릭 시 주차 평가 트리거
     const handleParkAction = useCallback(() => {
@@ -793,7 +938,8 @@ export default function ParkingGame({ addToast = null }) {
         else if (cornersInsideCount === 2) boundaryScore = 6;
         else if (cornersInsideCount < 2) boundaryScore = 0;
 
-        const totalScore = Math.min(100, Math.max(10, positionScore + angleScore + boundaryScore));
+        const suvBonus = (VEHICLE_SPECS[car.vehicleType]?.bonus || 0);
+        const totalScore = Math.min(100, Math.max(10, positionScore + angleScore + boundaryScore + suvBonus));
 
         let grade = 'PERFECT';
         let comment = '정중앙 완벽 칼주차! (칼주차의 신)';
@@ -969,7 +1115,43 @@ export default function ParkingGame({ addToast = null }) {
                     }
                 }
 
-                // 실시간 타겟 주차 구역 진입 상태 체크 (HUD 가이드 표시용)
+                // 전·후방 초음파 근접 센서 거리(px) 계산 및 비프음 + 텔레메트리 업데이트
+                const frontBumperX = car.x + Math.cos(car.angle) * (car.length / 2);
+                const frontBumperY = car.y + Math.sin(car.angle) * (car.length / 2);
+                const rearBumperX = car.x - Math.cos(car.angle) * (car.length / 2);
+                const rearBumperY = car.y - Math.sin(car.angle) * (car.length / 2);
+
+                let minFront = Math.min(frontBumperX - 18, canvasW - 18 - frontBumperX, frontBumperY - 18, canvasH - 18 - frontBumperY);
+                let minRear = Math.min(rearBumperX - 18, canvasW - 18 - rearBumperX, rearBumperY - 18, canvasH - 18 - rearBumperY);
+
+                for (const other of parkedCars) {
+                    const otherCorners = getVehicleCorners(other.x, other.y, other.length, other.width, other.angle);
+                    // 장애물 중심 및 모서리들과의 근사 최단거리
+                    const pts = [...otherCorners, { x: other.x, y: other.y }];
+                    for (const op of pts) {
+                        const df = Math.hypot(frontBumperX - op.x, frontBumperY - op.y);
+                        const dr = Math.hypot(rearBumperX - op.x, rearBumperY - op.y);
+                        if (df < minFront) minFront = df;
+                        if (dr < minRear) minRear = dr;
+                    }
+                }
+                minFront = Math.max(0, Math.round(minFront));
+                minRear = Math.max(0, Math.round(minRear));
+                gameRef.current.sensor = { frontDist: minFront, rearDist: minRear };
+
+                const closestDist = car.speed < -0.01 ? minRear : car.speed > 0.01 ? minFront : Math.min(minFront, minRear);
+                const nowMs = performance.now();
+                if (closestDist < 42 && (Math.abs(car.speed) > 0.01 || keysRef.current.up || keysRef.current.down)) {
+                    const level = closestDist < 15 ? 3 : closestDist < 28 ? 2 : 1;
+                    const interval = level === 3 ? 90 : level === 2 ? 200 : 420;
+                    if (nowMs - gameRef.current.lastBeepTime > interval) {
+                        gameRef.current.lastBeepTime = nowMs;
+                        sound.playBeep(level);
+                    }
+                }
+
+                // 실시간 타겟 주차 구역 진입 상태 & 정렬도(%) 체크
+                let alignPct = 0;
                 if (targetSlot) {
                     const cosS = Math.cos(-targetSlot.targetAngle);
                     const sinS = Math.sin(-targetSlot.targetAngle);
@@ -983,7 +1165,26 @@ export default function ParkingGame({ addToast = null }) {
                         return Math.abs(lx) <= halfL && Math.abs(ly) <= halfW;
                     });
                     setIsInsideZone(inside);
+
+                    const distToSlot = Math.hypot(car.x - targetSlot.x, car.y - targetSlot.y);
+                    let angDiff = Math.abs((car.angle - targetSlot.targetAngle) % Math.PI);
+                    if (angDiff > Math.PI / 2) angDiff = Math.PI - angDiff;
+                    const angDeg = (angDiff * 180) / Math.PI;
+                    if (distToSlot < 120) {
+                        const posRatio = Math.max(0, 1 - distToSlot / 120);
+                        const angRatio = Math.max(0, 1 - angDeg / 45);
+                        alignPct = Math.round((posRatio * 0.65 + angRatio * 0.35) * 100);
+                    }
                 }
+
+                const gear = car.speed > 0.02 ? 'D' : car.speed < -0.02 ? 'R' : 'N';
+                const speedKmh = Math.round(Math.abs(car.speed) * 24);
+                setTelemetry(prev => {
+                    if (prev.gear === gear && prev.speedKmh === speedKmh && prev.frontDist === minFront && prev.rearDist === minRear && prev.alignPct === alignPct) {
+                        return prev;
+                    }
+                    return { gear, speedKmh, frontDist: minFront, rearDist: minRear, alignPct };
+                });
             }
         };
 
@@ -1150,7 +1351,7 @@ export default function ParkingGame({ addToast = null }) {
                     }
                 }
 
-            } else {
+            } else if (mode === 'diagonal') {
                 // 사선 45도 주차 구역 (휴게소 스타일)
                 const totalSlots = 6;
                 const startX = 140;
@@ -1212,6 +1413,118 @@ export default function ParkingGame({ addToast = null }) {
                 ctx.lineTo(canvasW - 30, 360);
                 ctx.stroke();
                 ctx.setLineDash([]);
+            } else if (mode === 'pillar') {
+                // 지하주차장 B2 콘크리트 구역
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(18, 18, canvasW - 36, 26);
+                ctx.fillStyle = '#475569';
+                ctx.font = 'bold 11px sans-serif';
+                ctx.textAlign = 'left';
+                ctx.fillText('B2 지하주차장 · 기둥 주의 구역', 30, 35);
+
+                const slotLen = 104;
+                const slotWid = 64;
+                const totalCols = 6;
+                const startX = 115;
+                const spacingX = slotWid + 52;
+
+                [0, 1].forEach(row => {
+                    const curY = row === 0 ? 100 : 255;
+                    for (let col = 0; col < totalCols; col++) {
+                        const sx = startX + col * spacingX;
+                        const isTarget = targetSlot && Math.abs(targetSlot.x - sx) < 10 && Math.abs(targetSlot.y - curY) < 10;
+                        if (isTarget) {
+                            ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
+                            ctx.fillRect(sx - slotWid / 2, curY - slotLen / 2, slotWid, slotLen);
+
+                            ctx.strokeStyle = '#10b981';
+                            ctx.lineWidth = 3;
+                            ctx.setLineDash([8, 6]);
+                            ctx.strokeRect(sx - slotWid / 2, curY - slotLen / 2, slotWid, slotLen);
+                            ctx.setLineDash([]);
+
+                            ctx.fillStyle = '#10b981';
+                            ctx.font = 'bold 20px sans-serif';
+                            ctx.textAlign = 'center';
+                            ctx.textBaseline = 'middle';
+                            ctx.fillText('P', sx, curY - 12);
+                            ctx.font = 'bold 10px sans-serif';
+                            ctx.fillText('[P] 체결', sx, curY + 12);
+                        } else {
+                            ctx.strokeStyle = '#94a3b8';
+                            ctx.lineWidth = 2;
+                            ctx.strokeRect(sx - slotWid / 2, curY - slotLen / 2, slotWid, slotLen);
+
+                            ctx.fillStyle = '#64748b';
+                            ctx.fillRect(sx - slotWid / 2 + 8, curY + (row === 0 ? -slotLen / 2 + 12 : slotLen / 2 - 16), slotWid - 16, 4);
+                        }
+                    }
+                });
+
+                // 하단 주행 통로 유도선
+                ctx.strokeStyle = '#eab308';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([16, 12]);
+                ctx.beginPath();
+                ctx.moveTo(30, 385);
+                ctx.lineTo(canvasW - 30, 385);
+                ctx.stroke();
+                ctx.setLineDash([]);
+            }
+
+            // 1.5 후방 카메라 예상 궤적 가이드선 & 전·후방 초음파 센서 아크
+            if (gameState === 'playing' || gameState === 'ready') {
+                const { frontDist, rearDist } = gameRef.current.sensor || { frontDist: 99, rearDist: 99 };
+                // 후진 중이거나 후진 키 누를 때 예상 궤적선 표시
+                if (car.speed < -0.02 || keysRef.current.down) {
+                    const steer = keysRef.current.left ? -0.32 : (keysRef.current.right ? 0.32 : 0);
+                    ctx.save();
+                    [-car.width / 2 + 3, car.width / 2 - 3].forEach(offsetY => {
+                        ctx.beginPath();
+                        ctx.strokeStyle = rearDist < 18 ? 'rgba(239, 68, 68, 0.75)' : 'rgba(250, 204, 21, 0.7)';
+                        ctx.lineWidth = 2;
+                        ctx.setLineDash([5, 5]);
+                        let px = car.x - Math.cos(car.angle) * (car.length / 2) - Math.sin(car.angle) * offsetY;
+                        let py = car.y - Math.sin(car.angle) * (car.length / 2) + Math.cos(car.angle) * offsetY;
+                        let ang = car.angle;
+                        ctx.moveTo(px, py);
+                        for (let step = 0; step < 10; step++) {
+                            ang -= steer * 0.14;
+                            px -= Math.cos(ang) * 7;
+                            py -= Math.sin(ang) * 7;
+                            ctx.lineTo(px, py);
+                        }
+                        ctx.stroke();
+                        ctx.setLineDash([]);
+                    });
+                    ctx.restore();
+                }
+
+                // 초음파 근접 센서 아크 렌더링
+                const drawSensorArc = (isFront, dist) => {
+                    if (dist >= 42) return;
+                    const color = dist < 15 ? '#ef4444' : dist < 28 ? '#f97316' : '#22c55e';
+                    const rings = dist < 15 ? 3 : dist < 28 ? 2 : 1;
+                    ctx.save();
+                    ctx.translate(car.x, car.y);
+                    ctx.rotate(car.angle);
+                    const baseX = isFront ? car.length / 2 : -car.length / 2;
+                    for (let r = 1; r <= rings; r++) {
+                        ctx.strokeStyle = color;
+                        ctx.lineWidth = 2;
+                        ctx.globalAlpha = 0.85 - r * 0.18;
+                        ctx.beginPath();
+                        if (isFront) {
+                            ctx.arc(baseX, 0, 8 + r * 7, -0.55, 0.55);
+                        } else {
+                            ctx.arc(baseX, 0, 8 + r * 7, Math.PI - 0.55, Math.PI + 0.55);
+                        }
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                };
+                drawSensorArc(true, frontDist);
+                drawSensorArc(false, rearDist);
             }
 
             // 2. 주차된 장애물 차량들 렌더링
@@ -1260,7 +1573,7 @@ export default function ParkingGame({ addToast = null }) {
                                 30초 정밀 주차 게임
                             </h2>
                             <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                                {parkingMode === 'parallel' ? '평행 주차 코스' : parkingMode === 'perpendicular' ? 'T자 직각 주차' : '휴게소 사선 주차'}
+                                {parkingMode === 'parallel' ? '평행 주차 코스' : parkingMode === 'perpendicular' ? 'T자 직각 주차' : parkingMode === 'diagonal' ? '휴게소 사선 주차' : '지하 B2 기둥 코스'}
                             </span>
                         </div>
                         <p className="text-xs text-slate-400 mt-0.5">
@@ -1304,6 +1617,17 @@ export default function ParkingGame({ addToast = null }) {
                             }`}
                         >
                             ↗️ 사선 주차
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => initStage(stageNumber, 'pillar')}
+                            className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                                parkingMode === 'pillar'
+                                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold'
+                                    : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                        >
+                            🧱 지하 기둥
                         </button>
                     </div>
 
@@ -1507,6 +1831,63 @@ export default function ParkingGame({ addToast = null }) {
                         </div>
                     </div>
                 )}
+            </div>
+
+            {/* 차종 선택 & 실시간 디지털 계기판 HUD */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-slate-950/90 border border-slate-800 text-xs">
+                <div className="flex items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-slate-400 mr-1">차종:</span>
+                    {Object.values(VEHICLE_SPECS).map(spec => (
+                        <button
+                            key={spec.id}
+                            type="button"
+                            onClick={() => initStage(stageNumber, parkingMode, spec.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 ${
+                                vehicleType === spec.id
+                                    ? 'bg-indigo-600 text-white shadow-xs'
+                                    : 'bg-slate-800 text-slate-400 hover:text-slate-200'
+                            }`}
+                        >
+                            <span>{spec.emoji}</span>
+                            <span>{spec.label}</span>
+                            {spec.bonus > 0 && <span className="text-[9px] text-amber-300 font-black">+{spec.bonus}점</span>}
+                        </button>
+                    ))}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 font-mono text-[11px]">
+                    <div className="flex items-center gap-1.5">
+                        <span className="text-slate-500">기어</span>
+                        <span className={`px-2 py-0.5 rounded font-black ${
+                            gameState === 'success' ? 'bg-emerald-500/20 text-emerald-300' :
+                            telemetry.gear === 'R' ? 'bg-rose-500/20 text-rose-300' :
+                            telemetry.gear === 'D' ? 'bg-sky-500/20 text-sky-300' :
+                            'bg-slate-800 text-slate-300'
+                        }`}>
+                            {gameState === 'success' ? 'P' : telemetry.gear}
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                        <span className="text-slate-500">속도</span>
+                        <span className="font-bold text-white">{telemetry.speedKmh} km/h</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                        <span className="text-slate-500">센서(전/후)</span>
+                        <span className={`font-bold ${Math.min(telemetry.frontDist, telemetry.rearDist) < 16 ? 'text-rose-400 animate-pulse' : Math.min(telemetry.frontDist, telemetry.rearDist) < 30 ? 'text-amber-400' : 'text-emerald-400'}`}>
+                            {telemetry.frontDist >= 42 ? '안전' : `${telemetry.frontDist * 2}cm`} / {telemetry.rearDist >= 42 ? '안전' : `${telemetry.rearDist * 2}cm`}
+                        </span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                        <span className="text-slate-500">정렬</span>
+                        <div className="w-16 h-2 rounded-full bg-slate-800 overflow-hidden">
+                            <div
+                                className={`h-full transition-all duration-150 ${telemetry.alignPct >= 80 ? 'bg-emerald-500' : telemetry.alignPct >= 50 ? 'bg-amber-400' : 'bg-slate-500'}`}
+                                style={{ width: `${telemetry.alignPct}%` }}
+                            />
+                        </div>
+                        <span className="font-black text-emerald-400">{telemetry.alignPct}%</span>
+                    </div>
+                </div>
             </div>
 
             {/* 하단 조작 패널 및 가상 버튼 */}

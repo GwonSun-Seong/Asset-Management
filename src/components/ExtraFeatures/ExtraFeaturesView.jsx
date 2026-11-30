@@ -2,26 +2,14 @@ import React, { useState, Suspense, lazy } from 'react';
 
 const TaxSettlementPreview = lazy(() => import('./TaxSettlementPreview'));
 const ParkingGame = lazy(() => import('./ParkingGame'));
-const KoreaLifeSimulator = lazy(() => import('./KoreaLifeSimulator'));
 const RetirementGachaGame = lazy(() => import('./RetirementGachaGame'));
 const ImpulseBuyJudge = lazy(() => import('./ImpulseBuyJudge'));
 const LadderExitSimulator = lazy(() => import('./LadderExitSimulator'));
 const FxSensitivityDashboard = lazy(() => import('./FxSensitivityDashboard'));
 const ReverseGoalSolver = lazy(() => import('./ReverseGoalSolver'));
-const AiHedgeFundDesk = lazy(() => import('./AiHedgeFundDesk'));
 
 // 추가 기능 카탈로그 정의 (버튼 형태로 나열)
 const FEATURE_CATALOG = [
-    {
-        id: 'ai-hedge-fund',
-        name: 'AI 투자위원회',
-        icon: '🏛️',
-        category: '포트폴리오',
-        tag: 'NEW',
-        isAvailable: true,
-        summary: '전체 포트폴리오 비중 및 보유 종목에 대한 투자 대가 위원회 가중 심사',
-        detail: '워렌 버핏·드러켄밀러 등 투자 대가별 발언권 가중치를 설정하여 내 전체 투자자산 비중과 개별 종목을 정량·정성 교차 진단합니다.'
-    },
     {
         id: 'tax-preview',
         name: '연말정산 미리보기',
@@ -51,16 +39,6 @@ const FEATURE_CATALOG = [
         isAvailable: true,
         summary: '30초 정밀 주차! 평행주차, T자 직각, 사선주차 완벽 도전',
         detail: '방향키(또는 WASD)로 조작하여 30초 내에 주차 구역에 정확히 주차하고 P(파킹)를 누르세요. 정중앙 100점 만점, 충돌 시 게임오버!'
-    },
-    {
-        id: 'korea-life-simulator',
-        name: '5천만 분의 1',
-        icon: '🇰🇷',
-        category: '인생시뮬',
-        tag: '인기',
-        isAvailable: true,
-        summary: '내 자산·소득으로 살아보는 대한민국 상위 % 인생 시뮬레이터',
-        detail: '통계청 가계금융복지조사 실데이터와 나의 실제 자산 포트폴리오를 결합하여, 5초에 1년씩 85세까지의 한국 인생 여정을 살아보는 시뮬레이션입니다.'
     },
     {
         id: 'impulse-buy-judge',
@@ -114,7 +92,6 @@ export default function ExtraFeaturesView({
     verifiedEmail = null,
     addToast = null,
     savingsRate = 0,
-    onUpdateHedgeFundConfig = null,
     onNavigateToVisualization = null
 }) {
     // 현재 선택된 기능 (기본값: 'tax-preview' 연말정산 미리보기)
@@ -231,13 +208,6 @@ export default function ExtraFeaturesView({
                         </div>
                     }
                 >
-                    {activeFeature.id === 'ai-hedge-fund' && (
-                        <AiHedgeFundDesk
-                            currentAppData={currentAppData}
-                            addToast={addToast}
-                            onUpdateHedgeFundConfig={onUpdateHedgeFundConfig}
-                        />
-                    )}
                     {activeFeature.id === 'tax-preview' && (
                         <TaxSettlementPreview
                             monthlySalary={monthlySalary}
@@ -260,14 +230,6 @@ export default function ExtraFeaturesView({
                     )}
                     {activeFeature.id === 'parking-game' && (
                         <ParkingGame addToast={addToast} />
-                    )}
-                    {activeFeature.id === 'korea-life-simulator' && (
-                        <KoreaLifeSimulator
-                            monthlySalary={monthlySalary}
-                            currentAppData={currentAppData}
-                            currentCalculation={currentCalculation}
-                            addToast={addToast}
-                        />
                     )}
                     {activeFeature.id === 'impulse-buy-judge' && (
                         <ImpulseBuyJudge
