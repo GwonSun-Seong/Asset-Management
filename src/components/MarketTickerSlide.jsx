@@ -48,78 +48,89 @@ export const MarketDetailModal = ({ isOpen, onClose, fxData, krData, usData, onR
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Header */}
-                <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-gray-800 bg-slate-50/50 dark:bg-gray-800/50">
-                    <div className="flex items-center gap-2.5">
-                        <span className="text-2xl">🌐</span>
+                <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900">
+                    <div className="flex items-center gap-3">
+                        <div className="w-8 h-8 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 border border-blue-100 dark:border-blue-900/60">
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                        </div>
                         <div>
-                            <h2 className="text-base font-bold text-slate-800 dark:text-white flex items-center gap-2">
-                                글로벌 증시 장 운영 & 실시간 환율
-                                <span className="text-[10px] bg-blue-100 dark:bg-blue-900/60 text-blue-600 dark:text-blue-300 font-semibold px-2 py-0.5 rounded-full">
-                                    토스 OpenAPI 실시간
+                            <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-white flex items-center gap-2 tracking-tight">
+                                글로벌 증시 장 운영 · 실시간 환율
+                                <span className="text-[10px] bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 border border-blue-200/70 dark:border-blue-800/60 font-bold px-2 py-0.5 rounded-md">
+                                    실시간 연동
                                 </span>
                             </h2>
-                            <p className="text-xs text-slate-500 dark:text-gray-400 mt-0.5">
+                            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                                 국내 및 미국 증시 세션별 운영 시간과 실시간 원/달러 고시 환율입니다.
                             </p>
                         </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                         <button
+                            type="button"
                             onClick={onRefresh}
                             disabled={isLoading}
-                            className="p-2 rounded-lg bg-slate-100 dark:bg-gray-800 hover:bg-slate-200 dark:hover:bg-gray-700 text-slate-600 dark:text-gray-300 transition-colors disabled:opacity-50"
+                            className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors disabled:opacity-50 cursor-pointer"
                             title="새로고침"
                         >
-                            <span className={`inline-block ${isLoading ? 'animate-spin' : ''}`}>🔄</span>
+                            <svg className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                            </svg>
                         </button>
                         <button
+                            type="button"
                             onClick={onClose}
-                            className="p-2 rounded-lg bg-slate-100 dark:bg-gray-800 hover:bg-slate-200 dark:hover:bg-gray-700 text-slate-500 dark:text-gray-400 transition-colors"
+                            className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 dark:text-slate-400 transition-colors cursor-pointer"
                         >
-                            ✕
+                            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
                         </button>
                     </div>
                 </div>
 
                 {/* Content */}
-                <div className="p-6 overflow-y-auto space-y-6 custom-scrollbar text-sm">
+                <div className="p-6 overflow-y-auto space-y-5 custom-scrollbar text-sm">
                     {/* Section 1: 실시간 환율 */}
-                    <div className="bg-slate-50 dark:bg-gray-800/60 p-4 rounded-xl border border-slate-200 dark:border-gray-700">
+                    <div className="bg-slate-50/80 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-200/80 dark:border-slate-700">
                         <div className="flex items-center justify-between mb-3">
-                            <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2">
-                                <span>💵</span> USD / KRW 실시간 환율
+                            <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2 text-xs sm:text-sm">
+                                <span className="px-1.5 py-0.5 rounded bg-slate-900 dark:bg-slate-700 text-white text-[10px] font-mono font-black">FX</span>
+                                <span>USD / KRW 실시간 환율</span>
                             </h3>
                             {fxData?.updatedAt && (
-                                <span className="text-[11px] text-slate-500 dark:text-gray-400">
+                                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
                                     조회: {fxData.updatedAt}
                                 </span>
                             )}
                         </div>
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                            <div className="bg-white dark:bg-gray-900 p-3 rounded-lg border border-slate-200/70 dark:border-gray-700/70 shadow-sm">
+                            <div className="bg-white dark:bg-slate-900 p-3 rounded-lg border border-slate-200/70 dark:border-slate-700/70">
                                 <span className="text-[11px] font-semibold text-slate-400 block mb-1">실시간 환율</span>
-                                <span className="text-base font-black text-slate-800 dark:text-white">
+                                <span className="text-base font-black font-mono text-slate-800 dark:text-white tabular-nums">
                                     ₩{Number(fxData?.rate || 0).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 2 })}
                                 </span>
                             </div>
-                            <div className="bg-white dark:bg-gray-900 p-3 rounded-lg border border-slate-200/70 dark:border-gray-700/70 shadow-sm">
+                            <div className="bg-white dark:bg-slate-900 p-3 rounded-lg border border-slate-200/70 dark:border-slate-700/70">
                                 <span className="text-[11px] font-semibold text-slate-400 block mb-1">기준 환율</span>
-                                <span className="text-sm font-bold text-slate-700 dark:text-gray-200">
+                                <span className="text-sm font-bold font-mono text-slate-700 dark:text-slate-200 tabular-nums">
                                     {fxData?.midRate ? `₩${Number(fxData.midRate).toLocaleString()}` : '-'}
                                 </span>
                             </div>
-                            <div className="bg-white dark:bg-gray-900 p-3 rounded-lg border border-slate-200/70 dark:border-gray-700/70 shadow-sm">
+                            <div className="bg-white dark:bg-slate-900 p-3 rounded-lg border border-slate-200/70 dark:border-slate-700/70">
                                 <span className="text-[11px] font-semibold text-slate-400 block mb-1">전일 대비</span>
-                                <span className={`text-sm font-bold flex items-center gap-1 ${
-                                    fxData?.rateChangeType === 'UP' ? 'text-red-500 dark:text-red-400' :
-                                    fxData?.rateChangeType === 'DOWN' ? 'text-blue-500 dark:text-blue-400' : 'text-slate-600 dark:text-gray-300'
+                                <span className={`text-sm font-bold font-mono flex items-center gap-1 tabular-nums ${
+                                    fxData?.rateChangeType === 'UP' ? 'text-rose-500 dark:text-rose-400' :
+                                    fxData?.rateChangeType === 'DOWN' ? 'text-blue-500 dark:text-blue-400' : 'text-slate-600 dark:text-slate-300'
                                 }`}>
                                     {formatFxChange()}
                                 </span>
                             </div>
-                            <div className="bg-white dark:bg-gray-900 p-3 rounded-lg border border-slate-200/70 dark:border-gray-700/70 shadow-sm">
+                            <div className="bg-white dark:bg-slate-900 p-3 rounded-lg border border-slate-200/70 dark:border-slate-700/70">
                                 <span className="text-[11px] font-semibold text-slate-400 block mb-1">고시 시간</span>
-                                <span className="text-xs font-mono font-bold text-slate-600 dark:text-gray-300">
+                                <span className="text-xs font-mono font-bold text-slate-600 dark:text-slate-300">
                                     {fxData?.validFrom ? `${formatKstTime(fxData.validFrom)} ~ ${formatKstTime(fxData.validUntil)}` : '1분 실시간'}
                                 </span>
                             </div>
@@ -127,15 +138,16 @@ export const MarketDetailModal = ({ isOpen, onClose, fxData, krData, usData, onR
                     </div>
 
                     {/* Section 2: 국내 증시 장 운영 */}
-                    <div className="bg-slate-50 dark:bg-gray-800/60 p-4 rounded-xl border border-slate-200 dark:border-gray-700">
+                    <div className="bg-slate-50/80 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-200/80 dark:border-slate-700">
                         <div className="flex items-center justify-between mb-3">
-                            <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2">
-                                <span>🇰🇷</span> 국내 증시 운영 일정
+                            <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2 text-xs sm:text-sm">
+                                <span className="px-1.5 py-0.5 rounded bg-blue-600 text-white text-[10px] font-mono font-black">KR</span>
+                                <span>국내 증시 운영 일정</span>
                             </h3>
-                            <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                            <span className={`text-xs font-bold px-2.5 py-0.5 rounded-md ${
                                 krData?.currentSession === 'REGULAR' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' :
                                 krData?.currentSession === 'PRE' || krData?.currentSession === 'AFTER' ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' :
-                                'bg-slate-200 text-slate-600 dark:bg-gray-700 dark:text-gray-300'
+                                'bg-slate-200/80 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
                             }`}>
                                 {krData?.sessionLabel || '조회 중...'}
                             </span>
@@ -180,17 +192,18 @@ export const MarketDetailModal = ({ isOpen, onClose, fxData, krData, usData, onR
                     </div>
 
                     {/* Section 3: 미국 증시 장 운영 */}
-                    <div className="bg-slate-50 dark:bg-gray-800/60 p-4 rounded-xl border border-slate-200 dark:border-gray-700">
+                    <div className="bg-slate-50/80 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-200/80 dark:border-slate-700">
                         <div className="flex items-center justify-between mb-3">
-                            <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2">
-                                <span>🇺🇸</span> 미국 증시 운영 일정
+                            <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2 text-xs sm:text-sm">
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-mono font-black">US</span>
+                                <span>미국 증시 운영 일정</span>
                             </h3>
-                            <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                            <span className={`text-xs font-bold px-2.5 py-0.5 rounded-md ${
                                 usData?.currentSession === 'REGULAR' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' :
                                 usData?.currentSession === 'PRE' ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' :
                                 usData?.currentSession === 'DAY' ? 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300' :
                                 usData?.currentSession === 'AFTER' ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300' :
-                                'bg-slate-200 text-slate-600 dark:bg-gray-700 dark:text-gray-300'
+                                'bg-slate-200/80 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
                             }`}>
                                 {usData?.sessionLabel || '조회 중...'}
                             </span>
@@ -249,7 +262,7 @@ export const MarketDetailModal = ({ isOpen, onClose, fxData, krData, usData, onR
     return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : null;
 };
 
-export const MarketTickerSlide = () => {
+export const MarketTickerSlide = ({ collapsed = false }) => {
     const [isConfigured, setIsConfigured] = useState(() => {
         const id = localStorage.getItem('toss_client_id');
         const secret = localStorage.getItem('toss_client_secret');
@@ -314,18 +327,18 @@ export const MarketTickerSlide = () => {
         return () => clearInterval(timer);
     }, [isConfigured]);
 
-    // 토스 API 미등록 사용자는 배너 자체를 렌더링하지 않음
-    if (!isConfigured) {
-        return null;
-    }
-
     useEffect(() => {
-        if (isPaused) return;
+        if (!isConfigured || isPaused) return;
         const slideTimer = setInterval(() => {
             setCurrentSlide((prev) => (prev + 1) % totalSlides);
         }, 5000);
         return () => clearInterval(slideTimer);
-    }, [isPaused, totalSlides]);
+    }, [isConfigured, isPaused, totalSlides]);
+
+    // 토스 API 미등록 사용자는 배너 자체를 렌더링하지 않음
+    if (!isConfigured) {
+        return null;
+    }
 
     const nextSlide = (e) => {
         e?.stopPropagation();
@@ -351,146 +364,127 @@ export const MarketTickerSlide = () => {
         if (!fxData) return null;
         const bp = Math.abs(Number(fxData.basisPoint) || 0);
         const changeWon = (bp / 10).toFixed(1);
-        if (fxData.rateChangeType === 'UP') return <span className="text-red-500 font-bold text-[9px]">▲ +{changeWon}원</span>;
-        if (fxData.rateChangeType === 'DOWN') return <span className="text-blue-500 font-bold text-[9px]">▼ -{changeWon}원</span>;
-        return <span className="text-slate-400 font-bold text-[9px]">― 0.0원</span>;
+        if (fxData.rateChangeType === 'UP') return <span className="text-rose-500 font-bold font-mono text-[9px] tabular-nums">+{changeWon}</span>;
+        if (fxData.rateChangeType === 'DOWN') return <span className="text-blue-500 font-bold font-mono text-[9px] tabular-nums">-{changeWon}</span>;
+        return null;
     };
+
+    const fxRateValue = Number(fxData?.rate || localStorage.getItem('asset_last_usd_krw') || 1350).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    const isAnyMarketOpen = krData?.currentSession === 'REGULAR' || usData?.currentSession === 'REGULAR' || usData?.currentSession === 'PRE' || usData?.currentSession === 'DAY';
+
+    if (collapsed) {
+        return (
+            <>
+                <div className="flex justify-center">
+                    <button
+                        type="button"
+                        onClick={() => setIsModalOpen(true)}
+                        title={`USD/KRW ₩${fxRateValue} · 클릭하여 증시/환율 보기`}
+                        className="w-10 h-6 rounded-full bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                        <span className={`w-2 h-2 rounded-full ${isAnyMarketOpen ? 'bg-emerald-500' : 'bg-emerald-500/80'}`} />
+                    </button>
+                </div>
+                <MarketDetailModal
+                    isOpen={isModalOpen}
+                    onClose={() => setIsModalOpen(false)}
+                    fxData={fxData}
+                    krData={krData}
+                    usData={usData}
+                    onRefresh={loadAllMarketData}
+                    isLoading={isLoading}
+                />
+            </>
+        );
+    }
 
     return (
         <>
             <div 
-                className="mt-3 bg-white dark:bg-gray-800/90 border border-slate-200/80 dark:border-gray-700/80 rounded-xl p-3 shadow-sm hover:shadow-md transition-all relative overflow-hidden group select-none cursor-pointer"
+                className="bg-slate-50/80 dark:bg-slate-800/70 hover:bg-slate-100/80 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 rounded-xl px-2.5 py-2 transition-colors relative overflow-hidden group select-none cursor-pointer"
                 onMouseEnter={() => setIsPaused(true)}
                 onMouseLeave={() => setIsPaused(false)}
                 onTouchStart={handleTouchStart}
                 onTouchEnd={handleTouchEnd}
                 onClick={() => setIsModalOpen(true)}
-                title="클릭하여 상세 장 운영 & 환율 정보 보기"
+                title="클릭하여 상세 장 운영 · 환율 정보 보기"
             >
-                {/* 상단 헤더 및 넘김 버튼 */}
-                <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-1.5">
-                        <span className="text-xs">🌐</span>
-                        <span className="text-[11px] font-bold text-slate-700 dark:text-gray-200">
-                            {currentSlide === 0 ? '실시간 환율' : currentSlide === 1 ? '국내 증시' : '미국 증시'}
-                        </span>
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" title="실시간 연동 중"></span>
+                {/* 슬라이드 뷰 (초슬림 고밀도 1~2줄) */}
+                {currentSlide === 0 && (
+                    <div className="flex items-center justify-between gap-1.5 min-h-[24px]">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 tracking-tight">USD/KRW</span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                            {formatFxChange()}
+                            <span className="text-xs font-black font-mono text-slate-900 dark:text-white tabular-nums">
+                                ₩{fxRateValue}
+                            </span>
+                        </div>
                     </div>
+                )}
 
+                {currentSlide === 1 && (
+                    <div className="flex items-center justify-between gap-1.5 min-h-[24px]">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${krData?.currentSession === 'REGULAR' ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+                            <span className="text-[10px] font-mono font-black text-blue-600 dark:text-blue-400">KR</span>
+                            <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 truncate">
+                                {krData?.sessionLabel || '국내 증시'}
+                            </span>
+                        </div>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                            krData?.currentSession === 'REGULAR'
+                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                                : 'bg-slate-200/70 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
+                        }`}>
+                            {krData?.currentSession === 'REGULAR' ? '정규장' : '장마감'}
+                        </span>
+                    </div>
+                )}
+
+                {currentSlide === 2 && (
+                    <div className="flex items-center justify-between gap-1.5 min-h-[24px]">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${usData?.currentSession === 'REGULAR' ? 'bg-emerald-500 animate-pulse' : (usData?.currentSession === 'PRE' || usData?.currentSession === 'DAY') ? 'bg-amber-400' : 'bg-slate-400'}`} />
+                            <span className="text-[10px] font-mono font-black text-indigo-600 dark:text-indigo-400">US</span>
+                            <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 truncate">
+                                {usData?.sessionLabel || '미국 증시'}
+                            </span>
+                        </div>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                            usData?.currentSession === 'REGULAR' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' :
+                            usData?.currentSession === 'PRE' ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' :
+                            usData?.currentSession === 'DAY' ? 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300' :
+                            'bg-slate-200/70 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
+                        }`}>
+                            {usData?.currentSession === 'REGULAR' ? '정규장' : usData?.currentSession === 'PRE' ? '프리장' : usData?.currentSession === 'DAY' ? '데이장' : '장마감'}
+                        </span>
+                    </div>
+                )}
+
+                {/* 호버 시 미니 슬라이드 전환 인디케이터 */}
+                <div className="flex items-center justify-between mt-1.5 pt-1 border-t border-slate-200/60 dark:border-slate-700/60">
                     <div className="flex items-center gap-1">
-                        <button
-                            type="button"
-                            onClick={prevSlide}
-                            className="w-5 h-5 rounded flex items-center justify-center text-[10px] text-slate-400 hover:bg-slate-100 dark:hover:bg-gray-700 transition-colors"
-                        >
-                            ‹
-                        </button>
-                        <span className="text-[10px] font-mono text-slate-400">
-                            {currentSlide + 1}/{totalSlides}
-                        </span>
-                        <button
-                            type="button"
-                            onClick={nextSlide}
-                            className="w-5 h-5 rounded flex items-center justify-center text-[10px] text-slate-400 hover:bg-slate-100 dark:hover:bg-gray-700 transition-colors"
-                        >
-                            ›
-                        </button>
+                        {[0, 1, 2].map((idx) => (
+                            <button
+                                key={idx}
+                                type="button"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    setCurrentSlide(idx);
+                                }}
+                                className={`h-1 rounded-full transition-all cursor-pointer ${
+                                    currentSlide === idx ? 'w-3.5 bg-slate-700 dark:bg-slate-300' : 'w-1 bg-slate-300 dark:bg-slate-600'
+                                }`}
+                            />
+                        ))}
                     </div>
-                </div>
-
-                {/* 슬라이드 뷰 컨테이너 */}
-                <div className="min-h-[58px] flex items-center">
-                    {/* Slide 0: 실시간 환율 */}
-                    {currentSlide === 0 && (
-                        <div className="w-full flex items-center justify-between">
-                            <div>
-                                <div className="text-[10px] text-slate-400 font-medium flex items-center gap-1">
-                                    <span>USD / KRW</span>
-                                    {formatFxChange()}
-                                </div>
-                                <div className="text-base font-black text-slate-800 dark:text-white tracking-tight">
-                                    ₩{Number(fxData?.rate || localStorage.getItem('asset_last_usd_krw') || 1350).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
-                                </div>
-                            </div>
-                            <div className="text-right">
-                                <span className="text-[9px] bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-bold px-1.5 py-0.5 rounded block mb-1">
-                                    1분 갱신
-                                </span>
-                                <span className="text-[9px] text-slate-400 group-hover:text-blue-500 transition-colors">상세보기 →</span>
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Slide 1: 국내 증시 */}
-                    {currentSlide === 1 && (
-                        <div className="w-full flex items-center justify-between">
-                            <div>
-                                <div className="flex items-center gap-1.5 mb-0.5">
-                                    <span className="text-xs">🇰🇷</span>
-                                    <span className="text-[11px] font-bold text-slate-800 dark:text-white">
-                                        {krData?.sessionLabel || '국내 증시'}
-                                    </span>
-                                </div>
-                                <div className="text-[10px] font-mono text-slate-500 dark:text-gray-300">
-                                    정규장 {krData?.regularTime || '09:00 ~ 15:30'}
-                                </div>
-                            </div>
-                            <div className="text-right">
-                                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded block mb-1 ${
-                                    krData?.currentSession === 'REGULAR' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' :
-                                    'bg-slate-100 text-slate-600 dark:bg-gray-700 dark:text-gray-300'
-                                }`}>
-                                    {krData?.currentSession === 'REGULAR' ? '정규장' : '마감'}
-                                </span>
-                                <span className="text-[9px] text-slate-400 group-hover:text-blue-500 transition-colors">상세보기 →</span>
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Slide 2: 미국 증시 */}
-                    {currentSlide === 2 && (
-                        <div className="w-full flex items-center justify-between">
-                            <div>
-                                <div className="flex items-center gap-1.5 mb-0.5">
-                                    <span className="text-xs">🇺🇸</span>
-                                    <span className="text-[11px] font-bold text-slate-800 dark:text-white">
-                                        {usData?.sessionLabel || '미국 증시'}
-                                    </span>
-                                </div>
-                                <div className="text-[10px] font-mono text-slate-500 dark:text-gray-300">
-                                    정규장 {usData?.regularTime || '22:30 ~ 05:00'}
-                                </div>
-                            </div>
-                            <div className="text-right">
-                                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded block mb-1 ${
-                                    usData?.currentSession === 'REGULAR' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' :
-                                    usData?.currentSession === 'PRE' ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' :
-                                    usData?.currentSession === 'DAY' ? 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300' :
-                                    'bg-slate-100 text-slate-600 dark:bg-gray-700 dark:text-gray-300'
-                                }`}>
-                                    {usData?.currentSession === 'REGULAR' ? '정규장' : usData?.currentSession === 'PRE' ? '프리마켓' : usData?.currentSession === 'DAY' ? '데이마켓' : '마감'}
-                                </span>
-                                <span className="text-[9px] text-slate-400 group-hover:text-blue-500 transition-colors">상세보기 →</span>
-                            </div>
-                        </div>
-                    )}
-                </div>
-
-                {/* 하단 점(인디케이터) */}
-                <div className="flex items-center justify-center gap-1.5 mt-2">
-                    {[0, 1, 2].map((idx) => (
-                        <button
-                            key={idx}
-                            type="button"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                setCurrentSlide(idx);
-                            }}
-                            className={`h-1.5 rounded-full transition-all ${
-                                currentSlide === idx ? 'w-4 bg-blue-500' : 'w-1.5 bg-slate-200 dark:bg-gray-600'
-                            }`}
-                        />
-                    ))}
+                    <div className="flex items-center gap-0.5 text-[10px] text-slate-400">
+                        <button type="button" onClick={prevSlide} className="px-1 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer">‹</button>
+                        <button type="button" onClick={nextSlide} className="px-1 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer">›</button>
+                    </div>
                 </div>
             </div>
 

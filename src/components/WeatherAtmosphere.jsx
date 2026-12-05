@@ -3,10 +3,9 @@ import React, { useEffect, useRef, useState } from 'react';
 /**
  * 🌦️ WeatherAtmosphere
  * 
- * - 화면 좌/우 여백(사이드)에만 100% 완전 격리 렌더링 (중앙 1320px 컨텐츠 무침범).
- * - 단조로운 동그라미 대신 다이아몬드 별빛 프리즘(✦), 유기적인 온기 보케, 물결치는 황금빛 아지랑이 구현.
- * - 적당한 양으로 시원하게 내리는 실감나는 빗줄기와, 하늘을 가르고 번뜩이는 강력한 2단계 갈래 천둥 번개(Forked Lightning).
- * - 관리자 모드가 아닐 때는 배너가 아예 안 보임.
+ * - 풀-블리드 워크스페이스 최적화: 좌측 사이드바 영역 + 상단 헤더·KPI 요약 카드 영역(L자 존)에 60fps 렌더링.
+ * - 본문 표/차트 영역은 침범하지 않고, 상단 KPI 영역 하단은 부드럽게 페이드아웃되어 가독성 100% 유지.
+ * - 다이아몬드 별빛 프리즘(✦), 유기적인 온기 보케, 시원한 빗줄기와 2단계 갈래 천둥 번개(Forked Lightning) 지원.
  */
 export default function WeatherAtmosphere({ 
     dayProfitPct = 0, 
@@ -15,7 +14,9 @@ export default function WeatherAtmosphere({
     isPro = true,
     isAdmin = false,
     overrideMode = null,
-    thresholds = { high: 1.5, low: -1.5 }
+    thresholds = { high: 1.5, low: -1.5 },
+    sidebarWidth = 240,
+    topBandHeight = 270
 }) {
     const canvasRef = useRef(null);
     const [previewMode, setPreviewMode] = useState(overrideMode);
@@ -82,102 +83,95 @@ export default function WeatherAtmosphere({
 
         window.addEventListener('resize', handleResize);
 
-        // 중앙 컨텐츠 폭 (max-w-7xl = 1280px + 좌우 패딩)
-        const CONTENT_MAX_WIDTH = 1320;
-
-        const getMarginBounds = () => {
-            const sideMargin = Math.max(0, (width - CONTENT_MAX_WIDTH) / 2);
+        // 좌측 사이드바 전용 날씨 존 (메인 영역·상단 KPI 무침범)
+        const getZones = () => {
+            const isDesktop = width >= 1024;
+            const sw = isDesktop ? Math.min(sidebarWidth, Math.floor(width * 0.35)) : 0;
             return {
-                leftEnd: sideMargin,
-                rightStart: width - sideMargin,
-                hasMargin: sideMargin > 35
+                sidebarW: sw,
+                hasZone: sw > 30
             };
         };
 
         const isDarkMode = () => document.documentElement.classList.contains('dark');
 
-        const getRandomMarginX = () => {
-            const { leftEnd, rightStart } = getMarginBounds();
-            if (Math.random() < 0.5) {
-                return Math.random() * Math.max(10, leftEnd - 15);
-            } else {
-                return rightStart + 15 + Math.random() * Math.max(10, width - rightStart - 15);
-            }
+        // 사이드바 영역 내 랜덤 좌표 생성
+        const getRandomZonePos = (forRain = false) => {
+            const { sidebarW } = getZones();
+            return {
+                zone: 'sidebar',
+                x: Math.random() * Math.max(16, sidebarW - 8),
+                y: forRain ? (-Math.random() * 60) : (Math.random() * height)
+            };
         };
 
-        // ===== 🌧️ 1. 빗방울 세팅 (너무 적지도, 너무 쏟아지지도 않는 딱 좋은 밸런스) =====
+        // ===== 🌧️ 1. 빗방울 세팅 (사이드바 폭에 맞춘 균형 잡힌 밀도) =====
         const isRainMode = currentMode === 'rain' || currentMode === 'storm';
         const raindrops = [];
         const splashes = [];
 
         if (isRainMode) {
-            // 강도(intensity 0~100) 비율에 맞춰 빗방울 개수 유동적 스케일링
-            const intensityRatio = Math.max(0.1, intensity / 70);
-            const baseCount = currentMode === 'storm' ? 140 : 85;
+            const intensityRatio = Math.max(0.15, intensity / 70);
+            const baseCount = currentMode === 'storm' ? 75 : 48;
             const dropCount = Math.round(baseCount * intensityRatio);
             for (let i = 0; i < dropCount; i++) {
+                const pos = getRandomZonePos(false);
                 raindrops.push({
-                    x: getRandomMarginX(),
-                    y: Math.random() * height,
-                    length: Math.random() * 18 + 18,    // 18~36px의 날렵한 빗줄기
-                    speed: Math.random() * 8 + 12,      // 12~20px/frame의 시원한 낙하
-                    opacity: Math.random() * 0.3 + 0.45, // 0.45 ~ 0.75 선명한 시인성
-                    thickness: Math.random() * 0.5 + 0.9, // 0.9 ~ 1.4px의 세련된 굵기
-                    slant: currentMode === 'storm' ? -2.8 : -1.6
+                    zone: 'sidebar',
+                    x: pos.x,
+                    y: pos.y,
+                    length: Math.random() * 16 + 16,
+                    speed: Math.random() * 7 + 10,
+                    opacity: Math.random() * 0.28 + 0.42,
+                    thickness: Math.random() * 0.45 + 0.85,
+                    slant: currentMode === 'storm' ? -2.2 : -1.3
                 });
             }
         }
 
-        // ===== ⚡ 2. 천둥 번개 상태 머신 (intensity 50 기준 약 30초 주기, 좌/우 비대칭 단일 사이드) =====
+        // ===== ⚡ 2. 천둥 번개 상태 머신 (좌측 사이드바 전용 방전) =====
         let lightningAlpha = 0;
         let lightningBranches = null;
-        let lastLightningSide = Math.random() < 0.5 ? 'left' : 'right';
         let lightningStartTime = 0;
         let isLightningActive = false;
 
         // intensity 50 기준 정확히 약 30초 (25~35초) 간격 연산
         const calculateLightningInterval = () => {
             const factor = 50 / Math.max(15, intensity);
-            const base = (currentMode === 'storm' ? 30000 : 65000) * factor;
+            const base = (currentMode === 'storm' ? 28000 : 62000) * factor;
             const jitter = (Math.random() - 0.5) * 8000 * factor;
-            return Math.max(15000, base + jitter);
+            return Math.max(14000, base + jitter);
         };
 
-        // 첫 번개는 로드 후 즉시 치지 않고 20~30초 후 자연스럽게 대기 후 발생
-        let nextLightning = Date.now() + (calculateLightningInterval() * 0.8);
+        let nextLightning = Date.now() + (calculateLightningInterval() * 0.6);
 
         const generateLightningBolt = () => {
-            const { leftEnd, rightStart } = getMarginBounds();
-            // 좌/우 동시 발생 절대 불가: 매번 왼쪽 또는 오른쪽 중 딱 1곳만 선택 (이전 위치와 번갈아가며 자연스럽게)
-            const isLeft = lastLightningSide === 'right' ? (Math.random() < 0.7) : (Math.random() < 0.3);
-            lastLightningSide = isLeft ? 'left' : 'right';
-
-            const minX = isLeft ? 15 : rightStart + 15;
-            const maxX = isLeft ? Math.max(25, leftEnd - 15) : Math.max(rightStart + 25, width - 15);
+            const { sidebarW } = getZones();
+            const minX = 14;
+            const maxX = Math.max(24, sidebarW - 14);
+            const maxY = height * 0.78;
             let startX = minX + Math.random() * (maxX - minX);
             let startY = 0;
 
             const mainPoints = [{ x: startX, y: startY }];
             const forks = [];
 
-            while (startY < height * 0.75) {
-                startX += (Math.random() - 0.5) * 45;
-                // 선택된 사이드 여백을 절대 벗어나지 않도록 클램핑
+            while (startY < maxY) {
+                startX += (Math.random() - 0.5) * 36;
                 startX = Math.max(minX, Math.min(maxX, startX));
-                startY += Math.random() * 30 + 20;
+                startY += Math.random() * 26 + 18;
                 mainPoints.push({ x: startX, y: startY });
 
-                // 가끔 1개 정도만 섬세한 곁가지 분기
-                if (Math.random() > 0.8 && forks.length < 2) {
+                if (Math.random() > 0.78 && forks.length < 2) {
                     let forkX = startX;
                     let forkY = startY;
                     const forkPoints = [{ x: forkX, y: forkY }];
                     const forkDir = Math.random() < 0.5 ? -1 : 1;
                     for (let f = 0; f < 3; f++) {
-                        forkX += (Math.random() * 20 + 6) * forkDir;
+                        forkX += (Math.random() * 18 + 6) * forkDir;
                         forkX = Math.max(minX, Math.min(maxX, forkX));
-                        forkY += Math.random() * 20 + 10;
-                        forkPoints.push({ x: forkX, y: forkY });
+                        forkY += Math.random() * 18 + 10;
+                        forkPoints.push({ x: forkX, y: Math.min(maxY, forkY) });
                     }
                     forks.push(forkPoints);
                 }
@@ -190,20 +184,22 @@ export default function WeatherAtmosphere({
         const sunParticles = [];
 
         if (isSunMode) {
-            const intensityRatio = Math.max(0.1, intensity / 70);
-            const baseCount = currentMode === 'gold' ? 50 : 30;
+            const intensityRatio = Math.max(0.15, intensity / 70);
+            const baseCount = currentMode === 'gold' ? 32 : 22;
             const count = Math.round(baseCount * intensityRatio);
             for (let i = 0; i < count; i++) {
+                const pos = getRandomZonePos(false);
                 sunParticles.push({
-                    x: getRandomMarginX(),
-                    y: Math.random() * height,
-                    type: Math.random() > 0.45 ? 'star' : 'shimmer', // 별빛 프리즘(✦) vs 부드러운 빛무리
-                    size: Math.random() * 6 + 4,                     // 크기
-                    speedY: -(Math.random() * 0.7 + 0.3),
-                    speedX: (Math.random() - 0.5) * 0.3,
+                    zone: 'sidebar',
+                    x: pos.x,
+                    y: pos.y,
+                    type: Math.random() > 0.45 ? 'star' : 'shimmer',
+                    size: Math.random() * 5.5 + 3.5,
+                    speedY: -(Math.random() * 0.55 + 0.25),
+                    speedX: (Math.random() - 0.5) * 0.25,
                     rotation: Math.random() * Math.PI,
                     rotationSpeed: (Math.random() - 0.5) * 0.02,
-                    opacity: Math.random() * 0.4 + 0.4,
+                    opacity: Math.random() * 0.35 + 0.4,
                     pulseVal: Math.random() * Math.PI * 2,
                     pulseSpeed: Math.random() * 0.04 + 0.015
                 });
@@ -246,21 +242,38 @@ export default function WeatherAtmosphere({
             frameCount++;
             ctx.clearRect(0, 0, width, height);
 
-            const { leftEnd, rightStart, hasMargin } = getMarginBounds();
+            const { sidebarW, hasZone } = getZones();
 
-            if (!hasMargin) {
+            if (!hasZone) {
                 animId = requestAnimationFrame(render);
                 return;
             }
 
             const dark = isDarkMode();
 
-            // 🛡️ [철통 클리핑 마스크] 중앙 1320px 컨텐츠는 0.1픽셀도 침범 불가
+            // 🛡️ [좌측 사이드바 전용 클리핑 마스크] 메인 영역·상단 KPI는 0.1px도 침범하지 않음
             ctx.save();
             ctx.beginPath();
-            ctx.rect(0, 0, Math.max(0, leftEnd - 10), height);
-            ctx.rect(rightStart + 10, 0, Math.max(0, width - rightStart), height);
+            ctx.rect(0, 0, sidebarW, height);
             ctx.clip();
+
+            // 🌈 좌측 사이드바 은은한 날씨 앰비언트 워시
+            const intensityScale = Math.min(1.2, Math.max(0.25, intensity / 70));
+            const washColorMap = {
+                gold: dark ? [251, 191, 36, 0.13] : [245, 158, 11, 0.10],
+                sun: dark ? [52, 211, 153, 0.11] : [16, 185, 129, 0.09],
+                rain: dark ? [96, 165, 250, 0.12] : [59, 130, 246, 0.09],
+                storm: dark ? [129, 140, 248, 0.15] : [79, 70, 229, 0.11]
+            };
+            const [wr, wg, wb, wa] = washColorMap[currentMode] || washColorMap.sun;
+            const washAlpha = wa * intensityScale;
+
+            const sideGrad = ctx.createLinearGradient(0, 0, 0, height);
+            sideGrad.addColorStop(0, `rgba(${wr}, ${wg}, ${wb}, ${washAlpha})`);
+            sideGrad.addColorStop(0.65, `rgba(${wr}, ${wg}, ${wb}, ${washAlpha * 0.45})`);
+            sideGrad.addColorStop(1, `rgba(${wr}, ${wg}, ${wb}, 0.02)`);
+            ctx.fillStyle = sideGrad;
+            ctx.fillRect(0, 0, sidebarW, height);
 
             // ─────────────────────────────────────────
             // 🌧️ 1. 비 렌더링
@@ -287,17 +300,18 @@ export default function WeatherAtmosphere({
                     drop.x += drop.slant;
 
                     if (drop.y > height - 10) {
-                        if (splashes.length < 30 && Math.random() > 0.4) {
+                        if (splashes.length < 25 && Math.random() > 0.45) {
                             splashes.push({
                                 x: drop.x,
-                                y: height - Math.random() * 20,
+                                y: height - Math.random() * 18,
                                 radius: 1,
                                 maxRadius: Math.random() * 5 + 3,
-                                alpha: 0.55
+                                alpha: 0.5
                             });
                         }
-                        drop.y = -drop.length - Math.random() * 25;
-                        drop.x = getRandomMarginX();
+                        const nextPos = getRandomZonePos(true);
+                        drop.x = nextPos.x;
+                        drop.y = nextPos.y;
                     }
                 }
 
@@ -434,8 +448,9 @@ export default function WeatherAtmosphere({
                     p.x += p.speedX + Math.sin(p.pulseVal) * 0.4;
 
                     if (p.y < -20) {
-                        p.y = height + 20;
-                        p.x = getRandomMarginX();
+                        const nextPos = getRandomZonePos(false);
+                        p.x = nextPos.x;
+                        p.y = height + 16;
                     }
                 }
             }
@@ -451,7 +466,7 @@ export default function WeatherAtmosphere({
             cancelAnimationFrame(animId);
             window.removeEventListener('resize', handleResize);
         };
-    }, [currentMode, enabled, intensity]);
+    }, [currentMode, enabled, intensity, sidebarWidth]);
 
     if (!enabled || intensity <= 0) return null;
 
@@ -466,9 +481,9 @@ export default function WeatherAtmosphere({
             {/* 1. 사이드 여백 전용 고성능 60fps 캔버스 (중앙 클리핑으로 100% 분리) */}
             <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />
 
-            {/* 4. 데스크톱 좌측 여백 초슬림 인디케이터 (오직 로컬 개발 환경 및 관리자일 때만 표시, 프로덕션 빌드에서는 절대 비노출) */}
+            {/* 4. 로컬 테스트용 날씨 프리뷰 버튼 (좌측 사이드바와 겹치지 않도록 우측 하단 배치) */}
             {isAdmin && import.meta.env.DEV && (
-                <div className="hidden 2xl:flex fixed top-24 left-6 pointer-events-auto z-20 flex-col items-start gap-1 animate-in fade-in">
+                <div className="hidden lg:flex fixed bottom-4 right-4 pointer-events-auto z-40 flex-col items-end gap-1 animate-in fade-in">
                     <button 
                         onClick={cyclePreview}
                         className={'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-black backdrop-blur-md border shadow-md transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer ' + currentConfig.badgeColor}
@@ -478,9 +493,6 @@ export default function WeatherAtmosphere({
                         <span>{currentConfig.title}</span>
                         <span className="text-[10px] opacity-75 font-mono">({dayProfitPct > 0 ? '+' : ''}{dayProfitPct.toFixed(2)}%)</span>
                     </button>
-                    <span className="text-[10px] text-slate-500 dark:text-slate-400 font-semibold px-1 max-w-[180px] leading-tight">
-                        [로컬 테스트] {currentConfig.desc}
-                    </span>
                 </div>
             )}
         </div>

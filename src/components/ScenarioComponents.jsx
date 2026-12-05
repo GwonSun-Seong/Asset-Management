@@ -110,8 +110,8 @@ export const SavedScenariosCarousel = ({
     if (!scenarios || scenarios.length === 0) {
         return (
             <div className="bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-6 text-center shadow-xs">
-                <div className="w-10 h-10 mx-auto mb-2.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center text-xl text-indigo-600 dark:text-indigo-400">
-                    📁
+                <div className="w-10 h-10 mx-auto mb-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" /></svg>
                 </div>
                 <h4 className="font-bold text-gray-900 dark:text-white text-sm mb-1">저장된 시나리오가 없습니다</h4>
                 <p className="text-xs text-gray-500 dark:text-gray-400 max-w-sm mx-auto mb-3">

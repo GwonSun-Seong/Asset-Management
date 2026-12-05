@@ -438,18 +438,17 @@ export default function LifeEventTimelineBoard({
     return (
         <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
             {/* 1. 상단 헤더 (하단 분기 목록 카드와 100% 동일한 톤앤매너) */}
-            <div className="p-4 sm:p-5 border-b border-gray-100 dark:border-gray-700 bg-gray-50/80 dark:bg-gray-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-lg">🗺️</span>
-                        <h3 className="text-base sm:text-lg font-extrabold text-gray-900 dark:text-white">
-                            미래 생애주기 · 대출 완제 · 목돈 일정 한눈에 보기
+                        <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white tracking-tight">
+                            미래 생애주기 · 대출 완제 · 목돈 일정
                         </h3>
-                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-300">
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 border border-blue-200/70 dark:border-blue-800/60">
                             기준: {formatYmKorean(baseYm)}
                         </span>
                     </div>
-                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                         설정한 분기점, 대출 상환 완료일, 목돈 수입·지출, 순자산 목표 달성 시점을 시간순으로 보여줍니다.
                     </p>
                 </div>

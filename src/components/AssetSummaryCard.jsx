@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 
 const AssetSummaryCard = (props) => {
     const {
-        calculation, projectionMonths, baseMonth, baseDate, setBaseDate,
-        displayMode, editingPhase, isCalculating, monthlySalary, setMonthlySalary,
+        calculation, assets, currentSectorTotals, projectionMonths, baseMonth, baseDate, setBaseDate,
+        displayMode, onToggleDisplayMode, editingPhase, isCalculating, monthlySalary, setMonthlySalary,
         salaryDay, setSalaryDay, autoUpdateBaseDate, setAutoUpdateBaseDate,
         onOpenDataManage, saveCurrentAsset, saveScenario, goalMode, setGoalMode,
         setProjectionMonths, targetAmount, setTargetAmount, inflationRate, setInflationRate,
@@ -62,78 +62,221 @@ const AssetSummaryCard = (props) => {
 
     const growthPct = calculation.currentGross > 0 ? (calculation.growth / calculation.currentGross * 100) : 0;
 
+    // 4대 자산군 집계 (1줄 가로 누적 비율 바용)
+    const cashTotal = (currentSectorTotals?.deposit?.amount || 0) + (currentSectorTotals?.savings?.amount || 0);
+    const investTotal = (currentSectorTotals?.investment?.amount || 0) + (currentSectorTotals?.pension?.amount || 0);
+    const realTotal = (currentSectorTotals?.realestate?.amount || 0) + (currentSectorTotals?.car?.amount || 0);
+    const miscTotal = currentSectorTotals?.misc?.amount || 0;
+    const grossSumForBar = Math.max(1, cashTotal + investTotal + realTotal + miscTotal);
+    const barSegments = [
+        { key: 'cash', label: '현금 / 저축', amount: cashTotal, pct: (cashTotal / grossSumForBar) * 100, color: '#10b981' },
+        { key: 'invest', label: '투자 / 연금', amount: investTotal, pct: (investTotal / grossSumForBar) * 100, color: '#3b82f6' },
+        { key: 'real', label: '실물 / 대체', amount: realTotal, pct: (realTotal / grossSumForBar) * 100, color: '#f59e0b' },
+        { key: 'misc', label: '기타 자산', amount: miscTotal, pct: (miscTotal / grossSumForBar) * 100, color: '#6366f1' }
+    ].filter(s => s.amount > 0);
+
+    const loanList = Array.isArray(assets?.loan) ? assets.loan : [];
+    const totalLoanAmt = loanList.reduce((sum, l) => sum + Math.max(0, Number(l?.amount || 0)), 0);
+    const avgLoanRate = totalLoanAmt > 0
+        ? loanList.reduce((sum, l) => sum + Math.max(0, Number(l?.amount || 0)) * Number(l?.rate || 0), 0) / totalLoanAmt
+        : 0;
+    const totalAccountCount = Object.keys(assets || {}).reduce((sum, k) => sum + (Array.isArray(assets[k]) ? assets[k].length : 0), 0);
+    const netRatioPct = calculation.currentGross > 0 ? Math.max(0, Math.min(100, (calculation.currentNet / calculation.currentGross) * 100)) : 100;
+    const targetProgressPct = targetAmount > 0 ? Math.max(0, Math.min(100, (calculation.currentNet / targetAmount) * 100)) : netRatioPct;
+
     return (
-        <div className="w-full bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200/80 dark:border-gray-700/60 overflow-hidden transition-all duration-300">
-            {/* 3열 콤팩트 그리드 (핵심 총자산 / 예상 자산 / 예상 증가액) */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-gray-100 dark:divide-gray-700/60 bg-white dark:bg-gray-800">
-                {/* 1. 현재 총자산 */}
-                <div className="p-3.5 sm:p-4 flex flex-col justify-between hover:bg-gray-50/50 dark:hover:bg-gray-700/20 transition-colors">
-                    <div className="text-[11px] font-bold text-gray-500 dark:text-gray-400 mb-1 flex items-center justify-between">
-                        <span>{isEditing ? '가상 자산' : '현재 총자산'}</span>
-                        {isCalculating && !isPlaying && <span className="w-2.5 h-2.5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />}
+        <div className="w-full bg-white dark:bg-slate-900 rounded-2xl shadow-2xs border border-slate-200/80 dark:border-slate-800 overflow-hidden transition-all duration-300">
+            {/* 최상단 슬림 헤더: 타이틀 + 빠른 기간 선택 + 시뮬레이션 설정 토글 */}
+            {!isEditing && (
+                <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50/50 dark:bg-slate-900/60">
+                    <div className="flex items-center gap-2">
+                        <span className="text-xs font-black text-slate-800 dark:text-slate-100">자산 요약</span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-800/50">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                            실시간 연동
+                        </span>
+                        <span className="hidden sm:inline text-[11px] text-slate-400 font-mono">기준일 {baseDate || baseMonth}</span>
                     </div>
-                    <div className="text-xl sm:text-2xl font-black text-gray-900 dark:text-white tabular-nums tracking-tight">
-                        {formatNumber(calculation.currentGross, displayMode)}
-                        <span className="text-xs font-bold text-gray-400 ml-0.5">만</span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                        <div className="flex items-center bg-white dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200/80 dark:border-slate-700 text-[11px] font-bold">
+                            {[
+                                { m: 1, lbl: '1개월 후' },
+                                { m: 6, lbl: '6개월 후' },
+                                { m: 12, lbl: '1년 후' },
+                                { m: 36, lbl: '3년 후' }
+                            ].map(opt => (
+                                <button
+                                    key={opt.m}
+                                    type="button"
+                                    onClick={() => setProjectionMonths(opt.m)}
+                                    className={`px-2 py-0.5 rounded-md transition-all cursor-pointer ${
+                                        projectionMonths === opt.m
+                                            ? 'bg-blue-600 text-white shadow-2xs'
+                                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                    }`}
+                                >
+                                    {opt.lbl}
+                                </button>
+                            ))}
+                        </div>
+                        {onToggleDisplayMode && (
+                            <button
+                                type="button"
+                                onClick={onToggleDisplayMode}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all flex items-center gap-1 cursor-pointer ${
+                                    displayMode !== 'amount'
+                                        ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 border-blue-200 dark:border-blue-800'
+                                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                                }`}
+                                title="금액 표시 / 비율(%) / 마스킹 전환"
+                            >
+                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
+                                    {displayMode === 'amount' ? (
+                                        <><path strokeLinecap="round" strokeLinejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21" /></>
+                                    ) : (
+                                        <><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></>
+                                    )}
+                                </svg>
+                                <span>{displayMode === 'amount' ? '금액 숨기기' : '금액 표시'}</span>
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            onClick={() => setIsSettingsExpanded(!isSettingsExpanded)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all flex items-center gap-1 cursor-pointer ${
+                                isSettingsExpanded
+                                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white'
+                                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400'
+                            }`}
+                        >
+                            <span>시뮬레이션 설정</span>
+                            <svg className={`w-3 h-3 transition-transform duration-200 ${isSettingsExpanded ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 9l-7 7-7-7" /></svg>
+                        </button>
                     </div>
-                    <div className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 tabular-nums truncate">
-                        순자산 <strong className="text-blue-600 dark:text-blue-400 font-bold">{formatNumber(calculation.currentNet, displayMode)}만</strong>
+                </div>
+            )}
+
+            {/* 4열 고밀도 KPI 스트립 (순자산 / 현재 총자산 / 예상 자산 / 총부채) */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
+                {/* 1. 순자산 (자기자본) */}
+                <div className="p-3.5 sm:p-4 flex flex-col justify-between">
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                        <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400">{isEditing ? '가상 순자산' : '순자산 (자기자본)'}</span>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 tabular-nums">
+                            비율 {formatPercent(netRatioPct)}%
+                        </span>
+                    </div>
+                    <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
+                        {formatNumber(calculation.currentNet, displayMode)}
+                        <span className="text-xs font-bold text-slate-400 ml-0.5">만원</span>
+                    </div>
+                    <div className="mt-2 space-y-1">
+                        <div className="flex items-center justify-between text-[10px] text-slate-400 font-semibold">
+                            <span>{targetAmount > 0 ? `목표 ${formatNumber(targetAmount, displayMode)}만 대비` : '자기자본 비율'}</span>
+                            <span className="font-mono font-bold text-blue-600 dark:text-blue-400">{formatPercent(targetProgressPct)}%</span>
+                        </div>
+                        <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                            <div className="h-full bg-blue-600 rounded-full transition-all duration-500" style={{ width: `${targetProgressPct}%` }} />
+                        </div>
                     </div>
                 </div>
 
-                {/* 2. 예상 자산 */}
-                {!isEditing ? (
-                    <div className="p-3.5 sm:p-4 flex flex-col justify-between hover:bg-gray-50/50 dark:hover:bg-gray-700/20 transition-colors">
-                        <div className="text-[11px] font-bold text-gray-500 dark:text-gray-400 mb-1 flex items-center justify-between">
-                            <span className="truncate">{projectionMonths}개월 후 예상</span>
-                            <span className="text-[10px] text-gray-400 font-mono shrink-0">({getProjectedDate()})</span>
-                        </div>
-                        <div className="text-xl sm:text-2xl font-black text-gray-900 dark:text-white tabular-nums tracking-tight">
-                            {formatNumber(calculation.projectedGross, displayMode)}
-                            <span className="text-xs font-bold text-gray-400 ml-0.5">만</span>
-                        </div>
-                        <div className="text-[11px] text-gray-500 dark:text-gray-400 mt-1 tabular-nums truncate flex items-center gap-1">
-                            <span>순자산 <strong className="text-gray-700 dark:text-gray-300 font-bold">{formatNumber(calculation.projectedNet, displayMode)}만</strong></span>
-                            <span className="text-gray-300 dark:text-gray-600">|</span>
-                            <span>실질 <strong className="text-gray-700 dark:text-gray-300 font-bold">{formatNumber(calculation.realValue, displayMode)}만</strong></span>
-                        </div>
+                {/* 2. 현재 총자산 */}
+                <div className="p-3.5 sm:p-4 flex flex-col justify-between">
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">{isEditing ? '가상 총자산' : '현재 총자산'}</span>
+                        <span className="text-[10px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
+                            계좌 {totalAccountCount}건
+                        </span>
                     </div>
-                ) : <div />}
+                    <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight flex items-center gap-1.5">
+                        <span>{formatNumber(calculation.currentGross, displayMode)}</span>
+                        <span className="text-xs font-bold text-slate-400">만원</span>
+                        {isCalculating && !isPlaying && <span className="w-3 h-3 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-1.5 flex items-center justify-between tabular-nums">
+                        <span>월 고정수입 {formatNumber(monthlySalary, displayMode)}만</span>
+                        <span className="text-emerald-600 dark:text-emerald-400 font-bold text-[10px]">실시간 합산</span>
+                    </div>
+                </div>
 
-                {/* 3. 예상 증가액 */}
+                {/* 3. N개월 후 예상 */}
                 {!isEditing ? (
-                    <div className="p-3.5 sm:p-4 flex flex-col justify-between hover:bg-gray-50/50 dark:hover:bg-gray-700/20 transition-colors">
-                        <div className="text-[11px] font-bold text-gray-500 dark:text-gray-400 mb-1">
-                            <span>예상 증가액</span>
+                    <div className="p-3.5 sm:p-4 flex flex-col justify-between">
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">{projectionMonths}개월 후 예상</span>
+                            <span className="text-[10px] text-slate-400 font-mono shrink-0">{getProjectedDate()}</span>
                         </div>
-                        <div className="text-xl sm:text-2xl font-black tabular-nums tracking-tight">
-                            <span className={calculation.growth >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-500'}>
-                                {calculation.growth >= 0 ? '+' : ''}{formatNumber(calculation.growth, displayMode)}
-                            </span>
-                            <span className="text-xs font-bold text-gray-400 ml-0.5">만</span>
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
+                                {formatNumber(calculation.projectedGross, displayMode)}
+                                <span className="text-xs font-bold text-slate-400 ml-0.5">만원</span>
+                            </div>
+                            <svg className="w-10 h-6 shrink-0" viewBox="0 0 40 24" fill="none">
+                                <path
+                                    d={calculation.growth >= 0 ? 'M2 20 Q 16 17, 24 10 T 38 3' : 'M2 4 Q 16 8, 24 15 T 38 20'}
+                                    stroke={calculation.growth >= 0 ? '#10b981' : '#ef4444'}
+                                    strokeWidth="2.2"
+                                    strokeLinecap="round"
+                                />
+                            </svg>
                         </div>
-                        <div className="text-[11px] mt-1 flex items-center gap-1 truncate">
-                            <span className={`font-black px-1.5 py-0.5 rounded text-[10px] ${growthPct >= 0 ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400' : 'bg-red-50 dark:bg-red-950/40 text-red-500'}`}>
-                                {growthPct >= 0 ? '+' : ''}{formatPercent(growthPct)}%
+                        <div className="text-[11px] mt-1.5 flex items-center gap-1.5 flex-wrap tabular-nums">
+                            <span className={`font-black px-1.5 py-0.5 rounded text-[10px] ${calculation.growth >= 0 ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400' : 'bg-rose-50 dark:bg-rose-950/50 text-rose-500'}`}>
+                                {calculation.growth >= 0 ? '+' : ''}{formatNumber(calculation.growth, displayMode)}만 ({growthPct >= 0 ? '+' : ''}{formatPercent(growthPct)}%)
                             </span>
-                            {compLabel && <span className="text-gray-400 text-[10px]">({compLabel} {compVal >= 0 ? '+' : ''}{formatPercent(compPct)}%)</span>}
+                            {compLabel && <span className="text-[10px] text-slate-400 hidden sm:inline">실질 {formatNumber(calculation.realValue, displayMode)}만</span>}
                         </div>
                     </div>
-                ) : <div />}
+                ) : <div className="p-4" />}
+
+                {/* 4. 총부채 · 대출 */}
+                <div className="p-3.5 sm:p-4 flex flex-col justify-between">
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">총부채 · 대출</span>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${totalLoanAmt > 0 ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400' : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'}`}>
+                            {totalLoanAmt > 0 ? `대출 ${loanList.length}건` : '무부채'}
+                        </span>
+                    </div>
+                    <div className={`text-xl sm:text-2xl font-black tabular-nums tracking-tight ${totalLoanAmt > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
+                        {formatNumber(totalLoanAmt, displayMode)}
+                        <span className="text-xs font-bold text-slate-400 ml-0.5">만원</span>
+                    </div>
+                    <div className="text-[11px] mt-1.5 flex items-center justify-between tabular-nums text-slate-400">
+                        <span>부채비율 {calculation.currentGross > 0 ? formatPercent((totalLoanAmt / calculation.currentGross) * 100) : '0.0'}%</span>
+                        {totalLoanAmt > 0 && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300">
+                                평균 금리 {avgLoanRate.toFixed(2)}%
+                            </span>
+                        )}
+                    </div>
+                </div>
             </div>
 
-            {/* 하단 콤팩트 설정 토글 바 */}
-            {!isEditing && (
-                <button
-                    onClick={() => setIsSettingsExpanded(!isSettingsExpanded)}
-                    className="w-full py-2 px-4 bg-gray-50/70 hover:bg-gray-100/70 dark:bg-gray-800/80 dark:hover:bg-gray-700/60 border-t border-gray-100 dark:border-gray-700/60 text-xs font-bold text-gray-500 dark:text-gray-400 flex items-center justify-between transition-colors"
-                >
-                    <span className="flex items-center gap-1.5">
-                        <svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
-                        <span>{isSettingsExpanded ? '세부 설정 접기' : '기준일 · 월수입 · 목표 시뮬레이션 설정'}</span>
-                    </span>
-                    <svg className={`w-3.5 h-3.5 transition-transform duration-200 ${isSettingsExpanded ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 9l-7 7-7-7" /></svg>
-                </button>
+            {/* 1줄 가로 누적 자산 비중 바 */}
+            {barSegments.length > 0 && (
+                <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40 space-y-2">
+                    <div className="w-full h-2 rounded-full overflow-hidden flex bg-slate-200 dark:bg-slate-800 gap-0.5">
+                        {barSegments.map(seg => (
+                            <div
+                                key={seg.key}
+                                style={{ width: `${Math.max(1.5, seg.pct)}%`, backgroundColor: seg.color }}
+                                className="h-full transition-all duration-500 first:rounded-l-full last:rounded-r-full"
+                                title={`${seg.label}: ${formatNumber(seg.amount, displayMode)}만원 (${formatPercent(seg.pct)}%)`}
+                            />
+                        ))}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px]">
+                        {barSegments.map(seg => (
+                            <div key={seg.key} className="flex items-center gap-1.5 tabular-nums">
+                                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: seg.color }} />
+                                <span className="text-slate-500 dark:text-slate-400 font-semibold">{seg.label}</span>
+                                <span className="font-black text-slate-800 dark:text-slate-200">{formatNumber(seg.amount, displayMode)}만</span>
+                                <span className="text-[10px] text-slate-400">({formatPercent(seg.pct)}%)</span>
+                            </div>
+                        ))}
+                    </div>
+                </div>
             )}
 
             {/* 접이식 설정 패널 */}
@@ -174,9 +317,9 @@ const AssetSummaryCard = (props) => {
                                                 type="button"
                                                 onClick={onOpenPaydayModal}
                                                 title="이번 달 월급날 현금흐름(저축·대출·소비) 정산 팝업 열기"
-                                                className="px-2 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-black text-[10px] whitespace-nowrap shadow-xs transition-all cursor-pointer"
+                                                className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[10px] whitespace-nowrap transition-colors cursor-pointer"
                                             >
-                                                🗓️ 정산
+                                                정산
                                             </button>
                                         )}
                                     </div>

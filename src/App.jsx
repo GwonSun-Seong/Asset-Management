@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
 import AssetSummaryCard from './components/AssetSummaryCard';
-import { SavedScenariosCarousel, ScenarioCompare } from './components/ScenarioComponents';
+import { SavedScenariosCarousel } from './components/ScenarioComponents';
 import MarketTickerSlide from './components/MarketTickerSlide';
 import WeatherAtmosphere from './components/WeatherAtmosphere';
 import { AssetGrowthModernView } from './components/AssetGrowthVariations';
@@ -454,27 +454,26 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
             });
 
             return (
-                <div className="w-full space-y-2.5 mb-2">
-                    {/* 분리형 멀티 컬러 캡슐 막대바 */}
-                    <div className="h-4 sm:h-5 w-full rounded-2xl bg-amber-100/60 dark:bg-slate-800 p-1 flex gap-1 shadow-inner border border-amber-200/80 dark:border-slate-700/60 overflow-hidden">
+                <div className="w-full space-y-2 mb-1">
+                    {/* 슬림 스택 비율 바 */}
+                    <div className="h-2.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 flex overflow-hidden gap-0.5">
                         {segments.map((item) => (
                             <div
                                 key={item.key}
                                 style={{ width: `${item.widthPct}%`, backgroundColor: item.color }}
-                                className="h-full first:rounded-l-lg last:rounded-r-lg rounded-xs transition-all duration-300 hover:opacity-90 hover:scale-y-105"
-                                title={`${item.icon} ${item.name}: 목표 ${item.targetPct}%`}
+                                className="h-full transition-all duration-300 hover:opacity-85"
+                                title={`${item.name}: 목표 ${item.targetPct}%`}
                             />
                         ))}
                     </div>
 
-                    {/* 섹터 미니 범례 칩 목록 */}
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    {/* 섹터 미니 범례 칩 목록 (이모지 제거, 컬러 도트) */}
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-0.5">
                         {segments.map(item => (
-                            <div key={item.key} className="flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/95 dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-300 border border-amber-200/70 dark:border-slate-700/50 shadow-2xs">
-                                <span className="w-2 h-2 rounded-full shrink-0 shadow-2xs" style={{ backgroundColor: item.color }}></span>
-                                <span className="text-xs">{item.icon}</span>
-                                <span className="truncate max-w-[80px]">{item.name}</span>
-                                <span className="font-mono font-bold text-slate-900 dark:text-white ml-0.5">{item.targetPct}%</span>
+                            <div key={item.key} className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: item.color }}></span>
+                                <span className="truncate max-w-[90px]">{item.name}</span>
+                                <span className="font-mono font-black text-slate-900 dark:text-white tabular-nums">{item.targetPct}%</span>
                             </div>
                         ))}
                     </div>
@@ -565,7 +564,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
             );
         };
 
-        const CalculatorInput = ({ value, onChange, className, placeholder, style, displayMode, ...props }) => {
+        const CalculatorInput = ({ value, onChange, className, placeholder, style, displayMode, onBlurComplete, ...props }) => {
             const [localValue, setLocalValue] = useState(value);
             const [isEditing, setIsEditing] = useState(false);
 
@@ -606,6 +605,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                     }
                 }
                 setIsEditing(false);
+                if (typeof onBlurComplete === 'function') onBlurComplete();
             };
 
             // [추가] 프라이빗 모드 마스킹 처리
@@ -618,7 +618,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
             return (
                 <input type={inputType} value={isMasked ? '***' : localValue} onChange={(e) => { if(!isMasked) setLocalValue(e.target.value); }} onBlur={handleBlur} className={className} placeholder={placeholder} style={style} step="any" {...props}
                     onKeyDown={(e) => {
-                        if (e.key === 'Enter') e.target.blur();
+                        if (e.key === 'Enter' || e.key === 'Escape') e.target.blur();
                         if (['+', '-', '*', '/'].includes(e.key)) {
                             if (!hasOperators) {
                                 e.preventDefault();
@@ -644,180 +644,474 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
             );
         };
 
-        const EventSection = React.memo(({ title, total, events, type, addFn, updateFn, removeFn, moveFn, sectorInfo, assets, formatNumber, displayMode }) => {
+        const EventSection = React.memo(({ title, total, events, type, addFn, updateFn, removeFn, moveFn, sectorInfo, assets, formatNumber, displayMode, viewMode = 'card', isCollapsed = false, onToggleCollapse }) => {
             const isIncome = type === 'income';
-            const gradientClass = isIncome ? 'from-emerald-500 to-teal-600 dark:from-emerald-900 dark:to-teal-900' : 'from-orange-500 to-amber-600 dark:from-orange-900 dark:to-amber-900';
-            const icon = isIncome ? '💰' : '🛒';
-            const colorName = isIncome ? 'emerald' : 'orange';
+            const accentHex = isIncome ? '#10b981' : '#f59e0b';
+            const [editingCell, setEditingCell] = React.useState(null);
+            const isCellEditing = (idx, field) => editingCell?.idx === idx && editingCell?.field === field;
+            const startEdit = (idx, field) => setEditingCell({ idx, field });
+            const stopEdit = () => setEditingCell(null);
+            const confirmRemove = (idx, name) => {
+                const label = name?.trim() ? `'${name}'` : '해당';
+                if (window.confirm(`${label} 이벤트를 정말 삭제하시겠습니까?`)) {
+                    removeFn(idx);
+                }
+            };
+            const hoverBg = isIncome ? 'hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30' : 'hover:bg-amber-50/70 dark:hover:bg-amber-950/30';
+            const focusRing = isIncome ? 'border-emerald-500 ring-2 ring-emerald-500/20' : 'border-amber-500 ring-2 ring-amber-500/20';
+            const pencilSvg = (
+                <svg className={`w-3 h-3 opacity-0 group-hover/cell:opacity-100 transition-opacity shrink-0 ${isIncome ? 'text-emerald-500' : 'text-amber-500'}`} fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                </svg>
+            );
 
             return (
-                <div className="space-y-6">
-                    {/* Summary Card */}
-                    <div className={`bg-gradient-to-r ${gradientClass} rounded-2xl shadow-lg p-6 text-white flex flex-col sm:flex-row justify-between items-center gap-4`}>
-                        <div>
-                            <h3 className="text-lg font-bold flex items-center gap-2">
-                                <span className="text-2xl">{icon}</span> {title}
+                <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xs border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+                    {/* Clean Fintech 섹터 헤더 (클릭 시 접기/펼치기) */}
+                    <div
+                        onClick={onToggleCollapse}
+                        className={`px-4 py-3 flex flex-wrap justify-between items-center gap-2 relative select-none transition-colors ${!isCollapsed ? 'border-b border-slate-100 dark:border-slate-800' : ''} ${onToggleCollapse ? 'cursor-pointer hover:bg-slate-50/80 dark:hover:bg-slate-800/40' : ''}`}
+                    >
+                        <span className="absolute left-0 top-0 bottom-0 w-1" style={{ backgroundColor: accentHex }} />
+                        <div className="flex items-center gap-2.5 min-w-0 pl-1">
+                            {onToggleCollapse && (
+                                <svg className={`w-3.5 h-3.5 text-slate-400 transition-transform shrink-0 ${isCollapsed ? '-rotate-90' : ''}`} fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                                </svg>
+                            )}
+                            <span
+                                className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0"
+                                style={{ backgroundColor: `${accentHex}18`, color: accentHex }}
+                            >
+                                {isIncome ? (
+                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" /></svg>
+                                ) : (
+                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M20 12H4" /></svg>
+                                )}
+                            </span>
+                            <h3 className="text-sm font-black text-slate-900 dark:text-white tracking-tight">
+                                {title}
                             </h3>
-                            <p className="text-white/80 text-sm mt-1">비정기적인 {isIncome ? '수입' : '지출'} 이벤트를 관리하세요.</p>
+                            <span className="text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 px-2 py-0.5 rounded-md">
+                                {events.length}건
+                            </span>
+                            <span className="hidden sm:inline text-xs text-slate-400 dark:text-slate-500">
+                                비정기 {isIncome ? '목돈 유입·상여금' : '목돈 지출·큰돈 일정'} 관리
+                            </span>
                         </div>
-                        <div className="text-right">
-                            <div className="text-3xl font-bold">{formatNumber(total, displayMode)}만원</div>
-                            <div className="text-white/80 text-sm">총 {events.length}건 예정</div>
-                        </div>
-                    </div>
 
-                    {/* List */}
-                    <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
-                        <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center bg-gray-50 dark:bg-gray-800/50">
-                            <span className="text-sm font-bold text-gray-500 dark:text-gray-400">목록</span>
-                            <button onClick={addFn} className={`text-sm font-bold text-${colorName}-500 hover:text-${colorName}-600 flex items-center gap-1 px-3 py-1.5 rounded-lg hover:bg-${colorName}-50 dark:hover:bg-${colorName}-900/20 transition-colors`}>
-                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" /></svg>
+                        <div className="flex items-center gap-2.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                            <span className={`text-sm font-black tabular-nums ${isIncome ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                                {isIncome && total > 0 ? '+' : ''}{formatNumber(total, displayMode)}만원
+                            </span>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    if (isCollapsed && onToggleCollapse) onToggleCollapse();
+                                    addFn();
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-blue-400 text-slate-700 dark:text-slate-200 text-[11px] font-bold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                            >
+                                <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" /></svg>
                                 추가
                             </button>
                         </div>
-                        
-                        <div className="divide-y divide-gray-100 dark:divide-gray-700">
-                            {events.map((event, index) => (
-                                <div key={index} className="p-3.5 sm:p-4 hover:bg-gray-50 dark:hover:bg-gray-700/30 transition-colors">
-                                    <div className="flex flex-col lg:flex-row gap-3 lg:gap-4 items-stretch lg:items-center">
-                                        {/* 1행: 이벤트명 + (모바일) 우측 상단 순서이동/삭제 액션 */}
-                                        <div className="flex-1 w-full lg:w-auto">
-                                            <div className="flex items-center justify-between gap-2">
-                                                <div className="flex items-center gap-2.5 flex-1 min-w-0">
-                                                    <div className={`w-8 h-8 rounded-full bg-${colorName}-50 dark:bg-${colorName}-900/30 flex items-center justify-center text-${colorName}-500 dark:text-${colorName}-400 flex-shrink-0`}>
-                                                        {isIncome ? <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg> : <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" /></svg>}
-                                                    </div>
-                                                    <input 
-                                                        type="text" 
-                                                        value={event.name} 
-                                                        onChange={(e) => updateFn(index, 'name', e.target.value)}
-                                                        className="w-full bg-transparent border-b border-transparent hover:border-gray-300 dark:hover:border-gray-600 focus:border-current text-gray-900 dark:text-white font-bold focus:outline-none py-1 text-sm sm:text-base transition-colors placeholder-gray-400 truncate"
-                                                        placeholder="이벤트 이름"
-                                                    />
-                                                </div>
-
-                                                {/* 모바일 전용: 상단 우측 액션 버튼 (순서이동 및 안전 삭제) */}
-                                                <div className="flex lg:hidden items-center gap-1.5 shrink-0">
-                                                    <div className="flex items-center bg-slate-100 dark:bg-slate-700/60 p-0.5 rounded-lg border border-slate-200/80 dark:border-slate-600">
-                                                        <button 
-                                                            onClick={() => moveFn(index, -1)} 
-                                                            disabled={index === 0} 
-                                                            className="p-1 hover:bg-white dark:hover:bg-slate-600 rounded text-slate-500 dark:text-slate-300 disabled:opacity-20 cursor-pointer"
-                                                            title="위로 이동"
-                                                        >
-                                                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" /></svg>
-                                                        </button>
-                                                        <button 
-                                                            onClick={() => moveFn(index, 1)} 
-                                                            disabled={index === events.length - 1} 
-                                                            className="p-1 hover:bg-white dark:hover:bg-slate-600 rounded text-slate-500 dark:text-slate-300 disabled:opacity-20 cursor-pointer"
-                                                            title="아래로 이동"
-                                                        >
-                                                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
-                                                        </button>
-                                                    </div>
-                                                    <button 
-                                                        onClick={() => removeFn(index)} 
-                                                        className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-xl transition-colors cursor-pointer" 
-                                                        title="삭제"
-                                                    >
-                                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        {/* 2행: 금액 & 발생일 (모바일 한 행에 콤팩트 배치) */}
-                                        <div className="grid grid-cols-2 lg:flex gap-2 lg:gap-4 items-center">
-                                            {/* Amount */}
-                                            <div className="w-full lg:w-32">
-                                                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1 block">금액 (만원)</label>
-                                                <div className="relative">
-                                                    <CalculatorInput 
-                                                        value={event.amount} 
-                                                        onChange={(e) => updateFn(index, 'amount', e.target.value)}
-                                                        className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-600 rounded-lg pl-5 pr-6 py-1.5 text-right font-bold text-sm text-gray-900 dark:text-white focus:ring-2 focus:ring-opacity-50 focus:outline-none"
-                                                        style={{ borderColor: isIncome ? '#10b981' : '#f97316' }}
-                                                        displayMode={displayMode}
-                                                    />
-                                                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-semibold select-none">₩</span>
-                                                    <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 select-none">만</span>
-                                                </div>
-                                            </div>
-
-                                            {/* Day */}
-                                            <div className="w-full lg:w-20">
-                                                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1 block">발생일</label>
-                                                <select 
-                                                    value={event.day || 30} 
-                                                    onChange={(e) => updateFn(index, 'day', Number(e.target.value))}
-                                                    className="w-full bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-600 rounded-lg px-2 py-1.5 text-center font-bold text-sm text-gray-900 dark:text-white focus:ring-2 focus:ring-opacity-50 focus:outline-none"
-                                                >
-                                                    {Array.from({length: 31}, (_, i) => i + 1).map(day => (
-                                                        <option key={day} value={day}>{day}일</option>
-                                                    ))}
-                                                </select>
-                                            </div>
-                                        </div>
-
-                                        {/* 3행: 기간 & 입출금 계좌 */}
-                                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex gap-2 lg:gap-4 items-center">
-                                            {/* Date Range */}
-                                            <div className="w-full lg:w-auto">
-                                                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1 block">적용 기간 (시작 ~ 종료)</label>
-                                                <div className="flex items-center gap-1.5">
-                                                    <input type="month" value={event.startMonth} onChange={(e) => updateFn(index, 'startMonth', e.target.value)} className="flex-1 lg:w-32 text-xs border rounded-lg px-2 py-1.5 bg-white dark:bg-gray-800 dark:text-white dark:border-gray-600" />
-                                                    <span className="text-gray-400 text-xs">~</span>
-                                                    <input type="month" value={event.endMonth} onChange={(e) => updateFn(index, 'endMonth', e.target.value)} className="flex-1 lg:w-32 text-xs border rounded-lg px-2 py-1.5 bg-white dark:bg-gray-800 dark:text-white dark:border-gray-600" />
-                                                </div>
-                                            </div>
-
-                                            {/* Target Account */}
-                                            <div className="w-full lg:w-auto">
-                                                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1 block">{isIncome ? '입금 계좌' : '출금 계좌'}</label>
-                                                <div className="flex gap-1.5">
-                                                    <select 
-                                                        value={event.targetSector} 
-                                                        onChange={(e) => updateFn(index, 'targetSector', e.target.value)}
-                                                        className="flex-1 lg:w-24 text-xs border rounded-lg px-2 py-1.5 bg-white dark:bg-gray-800 dark:text-white dark:border-gray-600"
-                                                    >
-                                                        {Object.keys(sectorInfo).map(key => <option key={key} value={key}>{sectorInfo[key].name}</option>)}
-                                                    </select>
-                                                    <select 
-                                                        value={event.targetAsset} 
-                                                        onChange={(e) => updateFn(index, 'targetAsset', e.target.value)}
-                                                        className="flex-1 lg:w-32 text-xs border rounded-lg px-2 py-1.5 bg-white dark:bg-gray-800 dark:text-white dark:border-gray-600 truncate"
-                                                    >
-                                                        {assets[event.targetSector]?.map((asset, i) => <option key={i} value={i}>{asset.name}</option>)}
-                                                    </select>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        {/* 데스크톱 전용 액션 버튼 */}
-                                        <div className="hidden lg:flex items-end h-full pb-1 gap-1">
-                                            <div className="flex flex-col gap-0.5 mr-1">
-                                                <button onClick={() => moveFn(index, -1)} disabled={index === 0} className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded disabled:opacity-30"><svg className="w-3 h-3 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 15l7-7 7 7" /></svg></button>
-                                                <button onClick={() => moveFn(index, 1)} disabled={index === events.length - 1} className="p-0.5 hover:bg-gray-200 dark:hover:bg-gray-600 rounded disabled:opacity-30"><svg className="w-3 h-3 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" /></svg></button>
-                                            </div>
-                                            <button onClick={() => removeFn(index)} className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-full transition-colors" title="삭제">
-                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                                            </button>
-                                        </div>
-                                    </div>
-                                </div>
-                            ))}
-                            {events.length === 0 && (
-                                <div className="flex flex-col items-center justify-center py-10 text-gray-400 bg-gray-50/50 dark:bg-gray-800/50 cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors" onClick={addFn}>
-                                    <div className={`w-14 h-14 bg-${colorName}-50 dark:bg-${colorName}-900/20 rounded-full flex items-center justify-center mb-3`}>
-                                        <span className="text-2xl">{icon}</span>
-                                    </div>
-                                    <p className="text-sm font-medium text-gray-600 dark:text-gray-300">등록된 이벤트가 없습니다</p>
-                                    <p className={`text-xs text-${colorName}-500 mt-1 font-bold`}>+ 첫 번째 이벤트 추가하기</p>
-                                </div>
-                            )}
-                        </div>
                     </div>
+
+                    {/* 목록 본문 */}
+                    {!isCollapsed && (events.length > 0 && viewMode === 'table' ? (
+                        <div className="overflow-x-auto custom-scrollbar">
+                            <table className="w-full min-w-[700px] table-fixed text-xs text-left border-collapse">
+                                <colgroup>
+                                    <col className="w-auto" />
+                                    <col className="w-[126px]" />
+                                    <col className="w-[92px]" />
+                                    <col className="w-[225px]" />
+                                    <col className="w-[205px]" />
+                                    <col className="w-[104px]" />
+                                </colgroup>
+                                <thead>
+                                    <tr className="border-b border-slate-200/80 dark:border-slate-800 text-[11px] text-slate-400 font-bold bg-slate-50/90 dark:bg-slate-900/95">
+                                        <th className="py-2 px-4">이벤트명</th>
+                                        <th className="py-2 px-2.5 text-right">금액 (만)</th>
+                                        <th className="py-2 px-2 text-right">발생일</th>
+                                        <th className="py-2 px-2.5">적용 기간</th>
+                                        <th className="py-2 px-2.5">{isIncome ? '입금 계좌' : '출금 계좌'}</th>
+                                        <th className="py-2 px-3 text-right">관리</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                                    {events.map((event, index) => {
+                                        const sectorName = sectorInfo[event.targetSector]?.name || '';
+                                        const assetName = assets[event.targetSector]?.[event.targetAsset]?.name || '미지정';
+                                        const periodText = event.startMonth && event.endMonth
+                                            ? (event.startMonth === event.endMonth ? event.startMonth : `${event.startMonth} ~ ${event.endMonth}`)
+                                            : (event.startMonth || event.endMonth || '기간 미지정');
+
+                                        return (
+                                            <tr key={index} className="group/row hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors">
+                                                {/* 1. 이벤트명 */}
+                                                <td className="py-1.5 px-4">
+                                                    {isCellEditing(index, 'name') ? (
+                                                        <input
+                                                            type="text"
+                                                            autoFocus
+                                                            value={event.name}
+                                                            onChange={(e) => updateFn(index, 'name', e.target.value)}
+                                                            onBlur={stopEdit}
+                                                            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') stopEdit(); }}
+                                                            placeholder="이벤트 이름 입력"
+                                                            className={`w-full px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border ${focusRing} font-bold text-xs text-slate-900 dark:text-white outline-none`}
+                                                        />
+                                                    ) : (
+                                                        <div
+                                                            onClick={() => startEdit(index, 'name')}
+                                                            className={`group/cell flex items-center justify-between gap-2 px-1.5 py-1 -mx-1.5 rounded-lg ${hoverBg} cursor-pointer transition-colors`}
+                                                            title="클릭하여 이벤트명 수정"
+                                                        >
+                                                            <div className="flex items-center gap-2 min-w-0">
+                                                                <span className="w-5 h-5 rounded-md flex items-center justify-center shrink-0" style={{ backgroundColor: `${accentHex}15`, color: accentHex }}>
+                                                                    {isIncome ? (
+                                                                        <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M7 11l5-5m0 0l5 5m-5-5v12" /></svg>
+                                                                    ) : (
+                                                                        <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M17 13l-5 5m0 0l-5-5m5 5V6" /></svg>
+                                                                    )}
+                                                                </span>
+                                                                <span className="font-bold text-xs text-slate-800 dark:text-slate-100 truncate">
+                                                                    {event.name || '이벤트 이름 입력'}
+                                                                </span>
+                                                            </div>
+                                                            {pencilSvg}
+                                                        </div>
+                                                    )}
+                                                </td>
+
+                                                {/* 2. 금액 (만) */}
+                                                <td className="py-1.5 px-2 text-right">
+                                                    {isCellEditing(index, 'amount') ? (
+                                                        <CalculatorInput
+                                                            autoFocus
+                                                            value={event.amount}
+                                                            onChange={(e) => updateFn(index, 'amount', e.target.value)}
+                                                            onBlurComplete={stopEdit}
+                                                            className={`w-full text-right font-mono font-black px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border ${focusRing} text-xs text-slate-900 dark:text-white tabular-nums outline-none`}
+                                                            displayMode={displayMode}
+                                                            placeholder="0"
+                                                        />
+                                                    ) : (
+                                                        <div
+                                                            onClick={() => startEdit(index, 'amount')}
+                                                            className={`group/cell flex items-center justify-between gap-1 px-2 py-1 rounded-lg ${hoverBg} cursor-pointer transition-colors`}
+                                                            title="클릭하여 금액 수정 (사칙연산 가능)"
+                                                        >
+                                                            {pencilSvg}
+                                                            <span className={`font-mono font-black text-xs tabular-nums ${isIncome ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                                                                {isIncome && Number(event.amount || 0) > 0 ? '+' : ''}{formatNumber(event.amount, displayMode)}
+                                                            </span>
+                                                        </div>
+                                                    )}
+                                                </td>
+
+                                                {/* 3. 발생일 */}
+                                                <td className="py-1.5 px-1.5 text-right">
+                                                    {isCellEditing(index, 'day') ? (
+                                                        <select
+                                                            autoFocus
+                                                            value={event.day || 30}
+                                                            onChange={(e) => { updateFn(index, 'day', Number(e.target.value)); stopEdit(); }}
+                                                            onBlur={stopEdit}
+                                                            className={`w-full bg-white dark:bg-slate-800 border ${focusRing} rounded-lg px-1.5 py-1 text-[11px] font-bold text-slate-800 dark:text-white outline-none`}
+                                                        >
+                                                            {Array.from({ length: 31 }, (_, i) => i + 1).map(day => (
+                                                                <option key={day} value={day}>{day}일</option>
+                                                            ))}
+                                                        </select>
+                                                    ) : (
+                                                        <div
+                                                            onClick={() => startEdit(index, 'day')}
+                                                            className={`group/cell flex items-center justify-between gap-1 px-1.5 py-1 rounded-lg ${hoverBg} cursor-pointer transition-colors`}
+                                                            title="클릭하여 발생일 변경"
+                                                        >
+                                                            {pencilSvg}
+                                                            <span className="font-mono font-bold text-[11px] text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                                                {event.day || 30}일
+                                                            </span>
+                                                        </div>
+                                                    )}
+                                                </td>
+
+                                                {/* 4. 적용 기간 */}
+                                                <td className="py-1.5 px-2">
+                                                    {isCellEditing(index, 'period') ? (
+                                                        <div
+                                                            className="flex items-center gap-1"
+                                                            onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) stopEdit(); }}
+                                                        >
+                                                            <input
+                                                                type="month"
+                                                                autoFocus
+                                                                value={event.startMonth}
+                                                                onChange={(e) => updateFn(index, 'startMonth', e.target.value)}
+                                                                className={`w-[100px] text-[10px] font-mono border ${focusRing} rounded-md px-1 py-0.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none`}
+                                                            />
+                                                            <span className="text-slate-400 text-[10px]">~</span>
+                                                            <input
+                                                                type="month"
+                                                                value={event.endMonth}
+                                                                onChange={(e) => updateFn(index, 'endMonth', e.target.value)}
+                                                                className={`w-[100px] text-[10px] font-mono border ${focusRing} rounded-md px-1 py-0.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none`}
+                                                            />
+                                                        </div>
+                                                    ) : (
+                                                        <div
+                                                            onClick={() => startEdit(index, 'period')}
+                                                            className={`group/cell flex items-center justify-between gap-1 px-1.5 py-1 -mx-1 rounded-lg ${hoverBg} cursor-pointer transition-colors`}
+                                                            title="클릭하여 적용 기간 수정"
+                                                        >
+                                                            <span className="font-mono text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate">
+                                                                {periodText}
+                                                            </span>
+                                                            {pencilSvg}
+                                                        </div>
+                                                    )}
+                                                </td>
+
+                                                {/* 5. 입금 / 출금 계좌 */}
+                                                <td className="py-1.5 px-2">
+                                                    {isCellEditing(index, 'account') ? (
+                                                        <div
+                                                            className="flex items-center gap-1"
+                                                            onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) stopEdit(); }}
+                                                        >
+                                                            <select
+                                                                autoFocus
+                                                                value={event.targetSector}
+                                                                onChange={(e) => updateFn(index, 'targetSector', e.target.value)}
+                                                                className={`w-[78px] text-[11px] font-bold border ${focusRing} rounded-md px-1 py-0.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none`}
+                                                            >
+                                                                {Object.keys(sectorInfo).map(key => <option key={key} value={key}>{sectorInfo[key].name}</option>)}
+                                                            </select>
+                                                            <select
+                                                                value={event.targetAsset}
+                                                                onChange={(e) => { updateFn(index, 'targetAsset', e.target.value); stopEdit(); }}
+                                                                className={`flex-1 min-w-0 text-[11px] font-bold border ${focusRing} rounded-md px-1 py-0.5 bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none truncate`}
+                                                            >
+                                                                {assets[event.targetSector]?.map((asset, i) => <option key={i} value={i}>{asset.name}</option>)}
+                                                            </select>
+                                                        </div>
+                                                    ) : (
+                                                        <div
+                                                            onClick={() => startEdit(index, 'account')}
+                                                            className={`group/cell flex items-center justify-between gap-1 px-1.5 py-1 -mx-1 rounded-lg ${hoverBg} cursor-pointer transition-colors`}
+                                                            title="클릭하여 연결 계좌 변경"
+                                                        >
+                                                            <span className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                                                                <span className="text-slate-400 font-semibold">{sectorName}</span>
+                                                                {sectorName && ' · '}
+                                                                <span className="font-bold text-slate-700 dark:text-slate-200">{assetName}</span>
+                                                            </span>
+                                                            {pencilSvg}
+                                                        </div>
+                                                    )}
+                                                </td>
+
+                                                {/* 6. 관리 (↑↓ 이동 + 삭제) */}
+                                                <td className="py-1.5 px-3 text-right whitespace-nowrap">
+                                                    <div className="inline-flex items-center justify-end gap-0.5 flex-nowrap">
+                                                        {events.length > 1 && (
+                                                            <>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => moveFn(index, -1)}
+                                                                    disabled={index === 0}
+                                                                    className="p-1 rounded-md text-slate-400 opacity-0 group-hover/row:opacity-100 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-0 transition-all cursor-pointer"
+                                                                    title="위로 이동"
+                                                                >
+                                                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" /></svg>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => moveFn(index, 1)}
+                                                                    disabled={index === events.length - 1}
+                                                                    className="p-1 rounded-md text-slate-400 opacity-0 group-hover/row:opacity-100 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-0 transition-all cursor-pointer"
+                                                                    title="아래로 이동"
+                                                                >
+                                                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
+                                                                </button>
+                                                            </>
+                                                        )}
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => confirmRemove(index, event.name)}
+                                                            className="p-1 rounded-md text-slate-400 opacity-45 group-hover/row:opacity-100 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-all cursor-pointer"
+                                                            title="항목 삭제"
+                                                        >
+                                                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                                <tfoot>
+                                    <tr className="bg-slate-100/80 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-700 font-black text-slate-900 dark:text-white">
+                                        <td className="py-2 px-4 text-xs">
+                                            합계 <span className="text-[10px] font-semibold text-slate-400 ml-1">{events.length}건</span>
+                                        </td>
+                                        <td className={`py-2 px-2.5 text-right font-mono tabular-nums ${isIncome ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+                                            {isIncome && total > 0 ? '+' : ''}{formatNumber(total, displayMode)}만
+                                        </td>
+                                        <td colSpan={4} />
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+                    ) : (
+                    <div className="p-3.5 sm:p-4">
+                        {events.length > 0 ? (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3">
+                                {events.map((event, index) => (
+                                    <div
+                                        key={index}
+                                        className={`bg-white dark:bg-slate-800/90 rounded-xl p-3 sm:p-3.5 border border-slate-200/80 dark:border-slate-700/60 hover:shadow-md transition-all flex flex-col justify-between space-y-2.5 group/evt ${
+                                            isIncome ? 'hover:border-emerald-300 dark:hover:border-emerald-700' : 'hover:border-amber-300 dark:hover:border-amber-700'
+                                        }`}
+                                    >
+                                        {/* 1행: 아이콘 + 이벤트명 + 이동/삭제 */}
+                                        <div className="flex items-center justify-between gap-1.5">
+                                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                                                <span
+                                                    className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0"
+                                                    style={{ backgroundColor: `${accentHex}18`, color: accentHex }}
+                                                >
+                                                    {isIncome ? (
+                                                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M7 11l5-5m0 0l5 5m-5-5v12" /></svg>
+                                                    ) : (
+                                                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M17 13l-5 5m0 0l-5-5m5 5V6" /></svg>
+                                                    )}
+                                                </span>
+                                                <input
+                                                    type="text"
+                                                    value={event.name}
+                                                    onChange={(e) => updateFn(index, 'name', e.target.value)}
+                                                    className="w-full bg-transparent font-bold text-slate-800 dark:text-slate-100 text-[13px] border-b border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-blue-500 focus:outline-none py-0.5 transition-colors placeholder-slate-400 truncate"
+                                                    placeholder="이벤트 이름 입력"
+                                                />
+                                            </div>
+                                            <div className="flex items-center gap-0.5 shrink-0">
+                                                {events.length > 1 && (
+                                                    <div className="hidden group-hover/evt:flex items-center mr-0.5">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => moveFn(index, -1)}
+                                                            disabled={index === 0}
+                                                            className="p-0.5 text-slate-400 hover:text-slate-700 disabled:opacity-20 cursor-pointer"
+                                                            title="앞으로 이동"
+                                                        >
+                                                            <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" /></svg>
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => moveFn(index, 1)}
+                                                            disabled={index === events.length - 1}
+                                                            className="p-0.5 text-slate-400 hover:text-slate-700 disabled:opacity-20 cursor-pointer"
+                                                            title="뒤로 이동"
+                                                        >
+                                                            <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
+                                                        </button>
+                                                    </div>
+                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => confirmRemove(index, event.name)}
+                                                    className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-md transition-colors cursor-pointer"
+                                                    title="삭제"
+                                                >
+                                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        {/* 2행: 풀폭 금액 입력 바 + 발생일 */}
+                                        <div className="flex items-center gap-1.5">
+                                            <div className="relative flex-1">
+                                                <CalculatorInput
+                                                    value={event.amount}
+                                                    onChange={(e) => updateFn(index, 'amount', e.target.value)}
+                                                    className="w-full rounded-lg pl-6 pr-8 py-1.5 text-right font-black font-mono text-sm text-slate-900 dark:text-white bg-slate-50/90 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 hover:border-slate-300 focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all tabular-nums"
+                                                    displayMode={displayMode}
+                                                    placeholder="0"
+                                                />
+                                                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-semibold select-none">₩</span>
+                                                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 select-none">만</span>
+                                            </div>
+                                            <select
+                                                value={event.day || 30}
+                                                onChange={(e) => updateFn(index, 'day', Number(e.target.value))}
+                                                className="w-16 bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-lg px-1.5 py-1.5 text-center font-mono font-bold text-xs text-slate-700 dark:text-slate-200 focus:border-blue-500 focus:outline-none cursor-pointer"
+                                                title="발생일"
+                                            >
+                                                {Array.from({ length: 31 }, (_, i) => i + 1).map(day => (
+                                                    <option key={day} value={day}>{day}일</option>
+                                                ))}
+                                            </select>
+                                        </div>
+
+                                        {/* 3행: 적용 기간 */}
+                                        <div className="flex items-center gap-1 text-[10px]">
+                                            <input
+                                                type="month"
+                                                value={event.startMonth}
+                                                onChange={(e) => updateFn(index, 'startMonth', e.target.value)}
+                                                className="flex-1 min-w-0 font-mono text-[10px] border border-slate-200/80 dark:border-slate-700 rounded-md px-1.5 py-1 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                                            />
+                                            <span className="text-slate-400 shrink-0">~</span>
+                                            <input
+                                                type="month"
+                                                value={event.endMonth}
+                                                onChange={(e) => updateFn(index, 'endMonth', e.target.value)}
+                                                className="flex-1 min-w-0 font-mono text-[10px] border border-slate-200/80 dark:border-slate-700 rounded-md px-1.5 py-1 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                                            />
+                                        </div>
+
+                                        {/* 4행: 연결 계좌 */}
+                                        <div className="flex items-center gap-1.5 pt-1 border-t border-slate-100 dark:border-slate-800">
+                                            <select
+                                                value={event.targetSector}
+                                                onChange={(e) => updateFn(index, 'targetSector', e.target.value)}
+                                                className="w-20 text-[11px] font-bold border border-slate-200/80 dark:border-slate-700 rounded-md px-1.5 py-1 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                                            >
+                                                {Object.keys(sectorInfo).map(key => <option key={key} value={key}>{sectorInfo[key].name}</option>)}
+                                            </select>
+                                            <select
+                                                value={event.targetAsset}
+                                                onChange={(e) => updateFn(index, 'targetAsset', e.target.value)}
+                                                className="flex-1 min-w-0 text-[11px] font-bold border border-slate-200/80 dark:border-slate-700 rounded-md px-1.5 py-1 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 truncate cursor-pointer"
+                                            >
+                                                {assets[event.targetSector]?.map((asset, i) => <option key={i} value={i}>{asset.name}</option>)}
+                                            </select>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
+                            <div
+                                onClick={addFn}
+                                className="flex flex-col items-center justify-center py-7 text-slate-400 bg-slate-50/50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-500 hover:bg-blue-50/20 dark:hover:bg-blue-950/20 transition-all cursor-pointer group"
+                            >
+                                <span
+                                    className="w-8 h-8 rounded-lg flex items-center justify-center mb-2 transition-transform group-hover:scale-105"
+                                    style={{ backgroundColor: `${accentHex}15`, color: accentHex }}
+                                >
+                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" /></svg>
+                                </span>
+                                <p className="text-xs font-bold text-slate-600 dark:text-slate-300">등록된 이벤트가 없습니다</p>
+                                <p className="text-[11px] text-slate-400 mt-0.5">+ 클릭하여 첫 번째 이벤트 추가하기</p>
+                            </div>
+                        )}
+                    </div>
+                    ))}
                 </div>
             );
         });
@@ -935,11 +1229,67 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
 
             // [개편] 탭 상태 및 분류 재정의
             const [activeTab, setActiveTab] = useState('input'); // 기본값은 데이터 입력
+            const [selectedMenuPanel, setSelectedMenuPanel] = useState('assets'); // 1메뉴 1화면 집중 표시
+            const [assetViewMode, setAssetViewMode] = useState(() => localStorage.getItem('asset_view_mode') || 'card'); // 'card' | 'table'
+            const [assetSearchQuery, setAssetSearchQuery] = useState('');
+            useEffect(() => {
+                try { localStorage.setItem('asset_view_mode', assetViewMode); } catch (e) {}
+            }, [assetViewMode]);
+            const renderMinimalNavIcon = (id) => {
+                const cls = 'w-4 h-4 shrink-0';
+                const paths = {
+                    assets: <path strokeLinecap="round" strokeLinejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />,
+                    expenses: <path strokeLinecap="round" strokeLinejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />,
+                    events: <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />,
+                    memo: <path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />,
+                    rebalance: <path strokeLinecap="round" strokeLinejoin="round" d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" />,
+                    budget: <path strokeLinecap="round" strokeLinejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />,
+                    charts: <path strokeLinecap="round" strokeLinejoin="round" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z" />,
+                    history: <path strokeLinecap="round" strokeLinejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />,
+                    'life-timeline': <path strokeLinecap="round" strokeLinejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />,
+                    scenario: <path strokeLinecap="round" strokeLinejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />,
+                    'detail-analysis': <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />,
+                    'fire-clock': <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />,
+                    assumptions: <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />,
+                    community: <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />,
+                    tools: <path strokeLinecap="round" strokeLinejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+                };
+                return (
+                    <svg className={cls} fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
+                        {paths[id] || <circle cx="12" cy="12" r="4" />}
+                    </svg>
+                );
+            };
+
+            const renderMinimalSectorIcon = (sectorKey, color) => {
+                const paths = {
+                    deposit: <path strokeLinecap="round" strokeLinejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />,
+                    savings: <path strokeLinecap="round" strokeLinejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />,
+                    investment: <path strokeLinecap="round" strokeLinejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />,
+                    pension: <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />,
+                    realestate: <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />,
+                    car: <path strokeLinecap="round" strokeLinejoin="round" d="M8 17h8M5 11l1.5-4.5A2 2 0 018.4 5h7.2a2 2 0 011.9 1.5L19 11M4 11h16v5a1 1 0 01-1 1h-1a1 1 0 01-1-1v-1H7v1a1 1 0 01-1 1H5a1 1 0 01-1-1v-5z" />,
+                    loan: <path strokeLinecap="round" strokeLinejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z" />,
+                    misc: <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                };
+                return (
+                    <span className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0" style={{ backgroundColor: `${color}15`, color }}>
+                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                            {paths[sectorKey] || paths.misc}
+                        </svg>
+                    </span>
+                );
+            };
+
             const [cashFlowReportPage, setCashFlowReportPage] = useState('receipt');
+            const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => localStorage.getItem('asset_sidebar_collapsed') === 'true');
+            useEffect(() => {
+                try { localStorage.setItem('asset_sidebar_collapsed', String(isSidebarCollapsed)); } catch (e) {}
+            }, [isSidebarCollapsed]);
+            const [isAssumptionsModalOpen, setIsAssumptionsModalOpen] = useState(false);
             const TAB_MAPPING = {
                 input: ['assets', 'expenses', 'events', 'memo', 'rebalance'], // 입력
-                visualization: ['budget', 'charts', 'history', 'life-timeline', 'scenario'], // 시각화 (요약은 항상 표시되므로 메뉴에서 제외)
-                analysis: ['detail-analysis', 'fire-clock', 'assumptions'], // 분석
+                visualization: ['budget', 'charts', 'history', 'life-timeline', 'detail-analysis', 'fire-clock'], // 시각화 · 분석 통합 (시나리오는 상세분석에 통합)
                 community: ['community'], // 커뮤니티
                 tools: ['tools'] // 추가 기능
             };
@@ -954,15 +1304,16 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
             const [sidebarSectorOrder, setSidebarSectorOrder] = useState(() => {
                 const defaultSectors = [
                     { id: 'input', label: '📥 데이터 입력' },
-                    { id: 'visualization', label: '📈 시각화' },
-                    { id: 'analysis', label: '🔍 분석' },
+                    { id: 'visualization', label: '📈 시각화 · 분석' },
                     { id: 'community', label: '💬 커뮤니티' },
                     { id: 'tools', label: '✨ 추가 기능' }
                 ];
                 try {
                     const saved = localStorage.getItem('assetDashboardSidebarSectorOrder');
                     if (saved) {
-                        const parsed = JSON.parse(saved);
+                        const parsed = JSON.parse(saved)
+                            .filter(s => s && s.id !== 'analysis')
+                            .map(s => s.id === 'visualization' ? { ...s, label: '📈 시각화 · 분석' } : s);
                         if (!parsed.some(s => s.id === 'community')) {
                             parsed.push({ id: 'community', label: '💬 커뮤니티' });
                         }
@@ -1127,19 +1478,29 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
 
             const [draggedSectorId, setDraggedSectorId] = useState(null); // [추가] 드래그 중인 섹터 ID
 
-            const handleSectorDragStart = (e, id) => { setDraggedSectorId(id); e.dataTransfer.effectAllowed = "move"; };
+            const handleSectorDragStart = (e, id) => {
+                setDraggedSectorId(id);
+                setDraggedPanelId(null);
+                e.dataTransfer.effectAllowed = "move";
+            };
             const handleSectorDrop = (e, targetId) => {
                 e.preventDefault();
-                if (!draggedSectorId || draggedSectorId === targetId) return;
+                if (!draggedSectorId || draggedSectorId === targetId) {
+                    setDraggedSectorId(null);
+                    setDraggedPanelId(null);
+                    return;
+                }
                 setSidebarSectorOrder(prev => {
                     const oldIdx = prev.findIndex(s => s.id === draggedSectorId);
                     const newIdx = prev.findIndex(s => s.id === targetId);
+                    if (oldIdx === -1 || newIdx === -1) return prev;
                     const newOrder = [...prev];
                     const [removed] = newOrder.splice(oldIdx, 1);
                     newOrder.splice(newIdx, 0, removed);
                     return newOrder;
                 });
                 setDraggedSectorId(null);
+                setDraggedPanelId(null);
             };
 
             const [editingRebalanceSector, setEditingRebalanceSector] = useState(null); // [추가] 리밸런싱 상세 편집 섹터
@@ -1150,6 +1511,21 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
             const [isHistoryActionModalOpen, setIsHistoryActionModalOpen] = useState(false); // [추가] 히스토리 액션 모달
             const [pendingHistoryData, setPendingHistoryData] = useState(null); // [추가] 로드 대기 중인 히스토리 데이터
             const [activePanel, setActivePanel] = useState('summary'); // [추가] 현재 화면에 보이는 패널 감지
+
+            // activeTab 변경 시 selectedMenuPanel이 해당 탭의 하위 메뉴로 항상 동기화되도록 보장
+            useEffect(() => {
+                if (['community', 'tools'].includes(activeTab)) return;
+                const tabPanels = TAB_MAPPING[activeTab];
+                if (!tabPanels || tabPanels.length === 0) return;
+                if (!tabPanels.includes(selectedMenuPanel)) {
+                    const firstValid = tabPanels.find(pid =>
+                        (pid !== 'scenario' || scenarios.length > 0) &&
+                        (pid !== 'history' || assetHistory.length > 0)
+                    ) || tabPanels[0];
+                    setSelectedMenuPanel(firstValid);
+                    setActivePanel(firstValid);
+                }
+            }, [activeTab, selectedMenuPanel, scenarios.length, assetHistory.length]);
             const [isAdminModalOpen, setIsAdminModalOpen] = useState(false); // [추가] 관리자 대시보드 모달 상태
             const [isConsentModalOpen, setIsConsentModalOpen] = useState(false); // [추가] 데이터 동의 모달 상태
             const [activeNotice, setActiveNotice] = useState(null); // [추가] 활성화된 공지사항
@@ -1171,7 +1547,20 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
             const [assetTouchEnd, setAssetTouchEnd] = useState({ x: null, y: null }); // [추가] 자산 탭 스와이프 상태
             const [stockLinkState, setStockLinkState] = useState(null); // [추가] 종목 연동 모달 대상 자산 {sectorKey, index, asset}
             const [isExporting, setIsExporting] = useState(false); // [추가] PDF 내보내기 모드 상태
-            const [expandedAssetDetails, setExpandedAssetDetails] = useState({}); // [추가] 자산 상세설정(수익률/수수료 등) 펼침 상태 { [assetKey]: boolean }
+            const [editingAssetModal, setEditingAssetModal] = useState(null); // [추가] 계좌 세부 설정 모달 { sectorKey, idx }
+            const [editingTableCell, setEditingTableCell] = useState(null); // [추가] 표 호버-클릭 인라인 편집 셀 { key, field }
+            const [collapsedSections, setCollapsedSections] = useState({}); // [추가] 지출·타임라인·이벤트·메모·리밸런싱 섹션별 접기 상태
+            const toggleSection = useCallback((key) => {
+                setCollapsedSections(prev => ({ ...prev, [key]: !prev[key] }));
+            }, []);
+            useEffect(() => {
+                if (!editingAssetModal) return;
+                const handleModalKeyDown = (e) => {
+                    if (e.key === 'Escape') setEditingAssetModal(null);
+                };
+                window.addEventListener('keydown', handleModalKeyDown);
+                return () => window.removeEventListener('keydown', handleModalKeyDown);
+            }, [editingAssetModal]);
             const [expandedTagAssetKey, setExpandedTagAssetKey] = useState(null); // [추가] 계좌별 목적자금 꼬리표 인라인 편집기 열림 키
             const [selectedPurposeTag, setSelectedPurposeTag] = useState(null); // [추가] 상단 꼬리표 합산 바에서 선택된 필터 태그명
             const [tagDrafts, setTagDrafts] = useState({}); // [추가] 계좌별 새 꼬리표 입력 드래프트 { [assetKey]: { label: '', amount: '' } }
@@ -1778,12 +2167,32 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
             }, [layoutOrder, activeTab, isLoading]);
 
             const scrollToPanel = (id) => {
+                const targetTab = Object.keys(TAB_MAPPING).find(tabKey => TAB_MAPPING[tabKey].includes(id));
+                if (targetTab && id !== 'summary') {
+                    setActiveTab(targetTab);
+                    if (!['community', 'tools'].includes(targetTab)) {
+                        setSelectedMenuPanel(id);
+                        setActivePanel(id);
+                    }
+                    setTimeout(() => {
+                        const element = document.getElementById(id);
+                        if (element) {
+                            const headerOffset = 90;
+                            const elementPosition = element.getBoundingClientRect().top;
+                            const offsetPosition = elementPosition + window.pageYOffset - headerOffset;
+                            window.scrollTo({ top: Math.max(0, offsetPosition), behavior: "smooth" });
+                        } else {
+                            window.scrollTo({ top: 0, behavior: "smooth" });
+                        }
+                    }, 60);
+                    return;
+                }
                 const element = document.getElementById(id);
                 if (element) {
                     const headerOffset = 100;
                     const elementPosition = element.getBoundingClientRect().top;
                     const offsetPosition = elementPosition + window.pageYOffset - headerOffset;
-                    window.scrollTo({ top: offsetPosition, behavior: "smooth" });
+                    window.scrollTo({ top: Math.max(0, offsetPosition), behavior: "smooth" });
                 }
             };
 
@@ -3862,7 +4271,9 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
             }, [draggedAssetIndex, draggedAssetSector, setAppData]);
 
             const handlePanelDragStart = React.useCallback((e, id) => {
+                e.stopPropagation();
                 setDraggedPanelId(id);
+                setDraggedSectorId(null);
                 e.dataTransfer.effectAllowed = "move";
             }, []);
 
@@ -3870,7 +4281,12 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
 
             const handlePanelDrop = React.useCallback((e, targetId) => {
                 e.preventDefault();
-                if (!draggedPanelId || draggedPanelId === targetId) return;
+                e.stopPropagation();
+                if (!draggedPanelId || draggedPanelId === targetId) {
+                    setDraggedPanelId(null);
+                    setDraggedSectorId(null);
+                    return;
+                }
 
                 setLayoutOrder(prev => {
                     const oldIndex = prev.indexOf(draggedPanelId);
@@ -3882,7 +4298,21 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                     return newOrder;
                 });
                 setDraggedPanelId(null);
+                setDraggedSectorId(null);
             }, [draggedPanelId]);
+
+            useEffect(() => {
+                const clearSidebarDrag = () => {
+                    setDraggedPanelId(null);
+                    setDraggedSectorId(null);
+                };
+                window.addEventListener('dragend', clearSidebarDrag);
+                window.addEventListener('drop', clearSidebarDrag);
+                return () => {
+                    window.removeEventListener('dragend', clearSidebarDrag);
+                    window.removeEventListener('drop', clearSidebarDrag);
+                };
+            }, []);
 
             // [추가] Web Worker 기반 비동기 시뮬레이션 상태 (상단으로 이동됨)
             const [isCalculating, setIsCalculating] = useState(false);
@@ -4162,7 +4592,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                 };
                     const timerId = setTimeout(renderCurrentPie, 150);
                 return () => clearTimeout(timerId);
-                }, [currentDrillDown, currentSectorTotals, filteredKeys, assets, excludedAssetIds, darkMode, isLoading, panelCollapseState['charts'], activeTab, isExporting, displayMode]);
+                }, [currentDrillDown, currentSectorTotals, filteredKeys, assets, excludedAssetIds, darkMode, isLoading, panelCollapseState['charts'], activeTab, selectedMenuPanel, isExporting, displayMode]);
 
             useEffect(() => {
                 if (isLoading || panelCollapseState['charts'] || typeof Chart === 'undefined') return;
@@ -4244,7 +4674,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                 };
                     const timerId = setTimeout(renderProjectedPie, 150);
                 return () => clearTimeout(timerId);
-                }, [projectedDrillDown, projectedSectorTotals, projectedKeys, calculation.projected, excludedAssetIds, darkMode, isLoading, panelCollapseState['charts'], activeTab, isExporting]);
+                }, [projectedDrillDown, projectedSectorTotals, projectedKeys, calculation.projected, excludedAssetIds, darkMode, isLoading, panelCollapseState['charts'], activeTab, selectedMenuPanel, isExporting]);
 
             // 🍩 [투자자산 이중 드릴다운 도넛 차트: 완벽한 무지개 팔레트 & 금/원자재/현금 통합 집계]
             useEffect(() => {
@@ -4464,7 +4894,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
 
                 const timerId = setTimeout(renderInvestmentDonut, 50);
                 return () => clearTimeout(timerId);
-            }, [investmentDrillDown, includeCashInTargetSectors, appData, darkMode, isLoading, panelCollapseState['charts'], activeTab, isExporting, displayMode]);
+            }, [investmentDrillDown, includeCashInTargetSectors, appData, darkMode, isLoading, panelCollapseState['charts'], activeTab, selectedMenuPanel, isExporting, displayMode]);
 
             useEffect(() => {
                 if (isLoading || panelCollapseState['charts'] || typeof Chart === 'undefined') return;
@@ -4516,7 +4946,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                 };
                     const timerId = setTimeout(renderComparisonBar, 150);
                 return () => clearTimeout(timerId);
-                }, [currentSectorTotals, projectedSectorTotals, projectedKeys, darkMode, isLoading, panelCollapseState['charts'], activeTab, isExporting]);
+                }, [currentSectorTotals, projectedSectorTotals, projectedKeys, darkMode, isLoading, panelCollapseState['charts'], activeTab, selectedMenuPanel, isExporting]);
 
             useEffect(() => {
                 return () => {
@@ -5253,7 +5683,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
 
                     const timerId = setTimeout(renderHistoryChart, 150);
                 return () => clearTimeout(timerId); 
-                }, [assetHistory, panelCollapseState['history'], historyTargetData, displayMode, historyProjectionData, darkMode, loadHistorySnapshot, deleteHistoryPoint, referenceScenarios, updateHistoryMemo, scenarioSortOrder, historyViewMode, activeTab, isExporting, showSnowballAnalysis, snowballStep, historyPeriod, isHistoryFullscreen, isHistoryDiffOpen, historyDiffBaseDate, historyDiffTargetDate]);
+                }, [assetHistory, panelCollapseState['history'], historyTargetData, displayMode, historyProjectionData, darkMode, loadHistorySnapshot, deleteHistoryPoint, referenceScenarios, updateHistoryMemo, scenarioSortOrder, historyViewMode, activeTab, selectedMenuPanel, isExporting, showSnowballAnalysis, snowballStep, historyPeriod, isHistoryFullscreen, isHistoryDiffOpen, historyDiffBaseDate, historyDiffTargetDate]);
 
             const addAsset = (sector) => {
                 // [보안/개선] 미래 시점 편집 중일 경우, 새 대출의 시작일을 해당 페이즈 시작월로 똑똑하게 자동 맞춤
@@ -5492,13 +5922,18 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
 
             const removeAsset = React.useCallback((sector, index) => {
                 const currentData = appDataRef.current;
-                if (!currentData) return;
+                if (!currentData) return false;
                 const currentAssets = currentData.assets;
                 const currentMainAccount = currentData.mainCashFlowAccount;
 
-                const assetToRemove = currentAssets[sector][index];
+                const assetToRemove = currentAssets[sector]?.[index];
+                if (!assetToRemove) return false;
                 const assetName = assetToRemove.name; // [추가] 삭제 대상 이름 저장
                 const assetId = assetToRemove.id; // [추가] 글로벌 삭제 동기화를 위한 ID 추출
+
+                if (!window.confirm(`'${assetName || '이 항목'}'을(를) 정말 삭제하시겠습니까?`)) {
+                    return false;
+                }
                 
                 if (assetName === currentMainAccount) {
                     const allAccounts = Object.values(currentAssets).flat();
@@ -5508,7 +5943,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                         setMainCashFlowAccount(nextAccount.name);
                     } else {
                         addToast('최소 한 개의 계좌는 유지되어야 하며, 주 현금흐름 계좌로 설정되어야 합니다.', 'error');
-                        return;
+                        return false;
                     }
                 }
                 
@@ -5552,6 +5987,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                     }
                     return newData;
                 });
+                return true;
             }, [setAppData, setMainCashFlowAccount, addToast]);
 
             const accountOptions = useMemo(() => {
@@ -5719,60 +6155,6 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                 const currentEvents = Array.isArray(prev) ? prev : [];
                 return currentEvents.filter((_, i) => i !== index);
             });
-
-
-            const renderScenarioPanel = () => ( 
-                <div className="space-y-6">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 sm:pb-4 border-b border-gray-200 dark:border-gray-700">
-                        <div>
-                            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-                                <h3 className="text-base sm:text-xl font-bold text-gray-900 dark:text-white flex items-center gap-1.5 min-w-0">
-                                    <span className="shrink-0">🔀</span> 
-                                    <span className="truncate">시나리오 시뮬레이션 & 비교</span>
-                                </h3>
-                                <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 whitespace-nowrap shrink-0">
-                                    {scenarios.length}개 시나리오
-                                </span>
-                            </div>
-                            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                                현재 계획을 시나리오로 스냅샷하여 저장하고, 다양한 저축·투자 가정을 비교 분석합니다.
-                            </p>
-                        </div>
-                        <button
-                            onClick={saveScenario}
-                            className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold shadow-xs transition-all active:scale-95 whitespace-nowrap shrink-0"
-                        >
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4"/></svg>
-                            현재 계획 시나리오로 저장
-                        </button>
-                    </div>
-
-                    {/* Section 1: 저장된 시나리오 보관함 (상단 가로형 슬라이더/그리드) */}
-                    <SavedScenariosCarousel 
-                        scenarios={scenarios} 
-                        onLoad={loadScenario} 
-                        onDelete={deleteScenario} 
-                        onExport={(scenario) => setScenarioToExport(scenario)}
-                        referenceScenarios={referenceScenarios}
-                        onToggleReference={toggleReference}
-                        onUpdateReferenceColor={updateReferenceColor}
-                        isPro={isPro}
-                        onOpenProModal={() => setIsProModalOpen(true)}
-                        onSaveCurrent={saveScenario}
-                        onRename={renameScenario}
-                        calculateMonthlyProjection={calculateMonthlyProjection}
-                        formatNumber={formatNumber}
-                    />
-
-                    {/* Section 2: 시나리오 비교 분석실 (하단 전체 너비) */}
-                    <ScenarioCompare 
-                        scenarios={scenarios} 
-                        sectorInfo={sectorInfo} 
-                        calculateMonthlyProjection={calculateMonthlyProjection} 
-                        formatNumber={formatNumber} 
-                    />
-                </div>
-            );
 
             const renderChartsPanel = () => {
                 // 📊 [전마감일 대비 실시간 투자 성과 & 평가손익 연산]
@@ -7484,158 +7866,159 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                 const isOverBudget = totalSectorMonthlyContrib > maxSectorMonthlyContrib;
 
                 return (
-                    <div className="space-y-6">
+                    <div className="space-y-4">
                         {/* 1. 수입/지출 카드 */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            <div className="bg-white dark:bg-gray-800 p-6 rounded-3xl shadow-sm border border-gray-100 dark:border-gray-700 relative overflow-hidden transition-transform hover:scale-[1.01]">
-                                <div className="absolute top-0 right-0 p-4 opacity-10 text-6xl">💰</div>
-                                <div className="relative z-10">
-                                    <div className="text-sm font-bold text-gray-500 dark:text-gray-400 mb-1">월 고정 수입</div>
-                                    <div className="text-3xl font-extrabold text-gray-900 dark:text-white tracking-tight">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-2xs border border-slate-200/80 dark:border-slate-800 relative overflow-hidden">
+                                <span className="absolute left-0 top-0 bottom-0 w-1 bg-blue-500" />
+                                <div className="pl-1">
+                                    <div className="text-xs font-bold text-slate-400 mb-1">월 고정 수입</div>
+                                    <div className="text-2xl sm:text-3xl font-black font-mono text-slate-900 dark:text-white tracking-tight tabular-nums">
                                         {formatNumber(monthlySalary, displayMode, 1)}
-                                        <span className="text-lg font-medium text-gray-400 ml-1">만원</span>
+                                        <span className="text-sm font-bold text-slate-400 ml-1">만원</span>
                                     </div>
                                 </div>
                             </div>
-                            <div className="bg-white dark:bg-gray-800 p-6 rounded-3xl shadow-sm border border-gray-100 dark:border-gray-700 relative overflow-hidden transition-transform hover:scale-[1.01]">
-                                <div className="absolute top-0 right-0 p-4 opacity-10 text-6xl">💸</div>
-                                <div className="relative z-10">
-                                    <div className="text-sm font-bold text-gray-500 dark:text-gray-400 mb-1">월 고정 지출</div>
-                                    <div className="text-3xl font-extrabold text-gray-900 dark:text-white tracking-tight">
+                            <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-2xs border border-slate-200/80 dark:border-slate-800 relative overflow-hidden">
+                                <span className="absolute left-0 top-0 bottom-0 w-1 bg-rose-500" />
+                                <div className="pl-1">
+                                    <div className="text-xs font-bold text-slate-400 mb-1">월 고정 지출</div>
+                                    <div className="text-2xl sm:text-3xl font-black font-mono text-slate-900 dark:text-white tracking-tight tabular-nums">
                                         {formatNumber(totalMonthly, displayMode, 1)}
-                                        <span className="text-lg font-medium text-gray-400 ml-1">만원</span>
+                                        <span className="text-sm font-bold text-slate-400 ml-1">만원</span>
                                     </div>
                                 </div>
                             </div>
                         </div>
 
                         {/* 2. 예산 운용 게이지 */}
-                        <div className="bg-white dark:bg-gray-800 p-6 sm:p-8 rounded-3xl shadow-lg border border-gray-100 dark:border-gray-700">
-                            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+                        <div className="bg-white dark:bg-slate-900 p-5 sm:p-6 rounded-2xl shadow-2xs border border-slate-200/80 dark:border-slate-800">
+                            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5">
                                 <div>
-                                    <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2 flex flex-wrap items-center gap-2">
-                                        투자/저축 가능 예산
-                                        <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/30 px-2.5 py-1 rounded-full border border-emerald-100 dark:border-emerald-800 mt-1 sm:mt-0">
-                                            수입 대비 총 저축률 {monthlySalary > 0 ? ((totalSectorMonthlyContrib + autoDepositAmount) / monthlySalary * 100).toFixed(1) : 0}%
+                                    <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white mb-1 flex flex-wrap items-center gap-2">
+                                        투자·저축 가능 예산
+                                        <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 px-2 py-0.5 rounded-md border border-emerald-200/70 dark:border-emerald-800/60">
+                                            총 저축률 {monthlySalary > 0 ? ((totalSectorMonthlyContrib + autoDepositAmount) / monthlySalary * 100).toFixed(1) : 0}%
                                         </span>
                                     </h3>
-                                    <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed">
-                                        고정 지출을 제외하고 자유롭게 운용할 수 있는 금액입니다.
+                                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                                        고정 지출을 제외하고 자유롭게 운용할 수 있는 월 가용 예산입니다.
                                     </p>
                                 </div>
                                 <div className="text-right">
-                                    <div className="text-4xl font-extrabold text-indigo-600 dark:text-indigo-400">
+                                    <div className="text-3xl font-black font-mono text-blue-600 dark:text-blue-400 tabular-nums">
                                         {formatNumber(maxSectorMonthlyContrib, displayMode, 1)}
-                                        <span className="text-xl text-gray-400 ml-1">만원</span>
+                                        <span className="text-base font-bold text-slate-400 ml-1">만원</span>
                                     </div>
                                 </div>
                             </div>
 
                             {/* Progress Bar Container */}
-                            <div className="relative h-8 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden mb-3">
+                            <div className="relative h-6 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mb-3">
                                 <div 
-                                    className={`absolute top-0 left-0 h-full transition-all duration-700 ease-out flex items-center justify-end pr-3 ${isOverBudget ? 'bg-gradient-to-r from-red-400 to-red-500' : 'bg-gradient-to-r from-blue-400 to-indigo-500'}`}
+                                    className={`absolute top-0 left-0 h-full transition-all duration-700 ease-out flex items-center justify-end pr-2.5 ${isOverBudget ? 'bg-rose-500' : 'bg-blue-600'}`}
                                     style={{ width: `${Math.min(Math.max(usagePercent, 5), 100)}%` }}
                                 >
-                                    {usagePercent > 10 && <span className="text-xs font-bold text-white shadow-sm">{usagePercent.toFixed(0)}%</span>}
+                                    {usagePercent > 10 && <span className="text-[11px] font-bold text-white tabular-nums">{usagePercent.toFixed(0)}%</span>}
                                 </div>
                             </div>
 
-                            <div className="flex justify-between items-start text-sm font-medium">
+                            <div className="flex justify-between items-start text-xs sm:text-sm font-medium">
                                 <div className="flex flex-col">
-                                    <span className="text-gray-500 dark:text-gray-400 mb-1">현재 배정됨</span>
-                                    <span className="text-gray-900 dark:text-white font-bold">{formatNumber(totalSectorMonthlyContrib, displayMode, 1)}만원</span>
+                                    <span className="text-slate-400 text-xs mb-0.5">현재 배정됨</span>
+                                    <span className="text-slate-900 dark:text-white font-black font-mono tabular-nums">{formatNumber(totalSectorMonthlyContrib, displayMode, 1)}만원</span>
                                 </div>
                                 <div className="flex flex-col items-end">
-                                    <span className={isOverBudget ? "text-red-500 mb-1" : "text-gray-500 dark:text-gray-400 mb-1"}>
+                                    <span className={`text-xs mb-0.5 ${isOverBudget ? "text-rose-500" : "text-slate-400"}`}>
                                         {isOverBudget ? "초과 금액" : "남은 금액"}
                                     </span>
-                                    <span className={`font-bold ${isOverBudget ? "text-red-600 dark:text-red-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                                    <span className={`font-black font-mono tabular-nums ${isOverBudget ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
                                         {isOverBudget ? `+${formatNumber(totalSectorMonthlyContrib - maxSectorMonthlyContrib, displayMode, 1)}` : formatNumber(maxSectorMonthlyContrib - totalSectorMonthlyContrib, displayMode, 1)}만원
                                     </span>
                                 </div>
                             </div>
 
                             {isOverBudget && (
-                                <div className="mt-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-100 dark:border-red-900/50 rounded-2xl flex items-start gap-3 animate-pulse">
-                                    <span className="text-xl">⚠️</span>
+                                <div className="mt-4 p-3.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200/80 dark:border-rose-900/50 rounded-xl flex items-start gap-2.5">
+                                    <svg className="w-4 h-4 text-rose-500 mt-0.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
                                     <div>
-                                        <p className="font-bold text-red-700 dark:text-red-300 text-sm">예산이 초과되었습니다!</p>
-                                        <p className="text-xs text-red-600 dark:text-red-400 mt-1">월납입액을 줄이거나, 수입 외 다른 출처(상여금 등)를 활용하세요.</p>
+                                        <p className="font-bold text-rose-700 dark:text-rose-300 text-xs">예산이 초과되었습니다</p>
+                                        <p className="text-[11px] text-rose-600/90 dark:text-rose-400 mt-0.5">월납입액을 줄이거나, 수입 외 다른 출처(상여금 등)를 활용하세요.</p>
                                     </div>
                                 </div>
                             )}
 
                             {/* Settings Grid */}
-                            <div className="mt-8 pt-8 border-t border-gray-100 dark:border-gray-700 grid grid-cols-1 md:grid-cols-2 gap-8">
+                            <div className="mt-6 pt-6 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div>
-                                    <label className="flex items-center gap-2 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">
-                                        <span className="w-2 h-2 rounded-full bg-indigo-500"></span>
+                                    <label className="flex items-center gap-2 text-xs font-bold text-slate-500 dark:text-slate-400 mb-2">
+                                        <span className="w-2 h-2 rounded-full bg-blue-500"></span>
                                         월급(수입) 입금 계좌
                                     </label>
                                     <div className="relative group">
                                         <select 
-                                            className="w-full appearance-none bg-gray-50 dark:bg-gray-700/50 hover:bg-white dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-600 text-gray-900 dark:text-white rounded-xl px-4 py-3.5 pr-10 focus:ring-2 focus:ring-indigo-500 focus:border-transparent font-bold transition-all cursor-pointer"
+                                            className="w-full appearance-none bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl px-3.5 py-2.5 pr-9 focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 text-xs sm:text-sm font-bold transition-all cursor-pointer"
                                             value={mainCashFlowAccount} 
                                             onChange={e => setMainCashFlowAccount(e.target.value)}
                                         >
                                             {Object.values(assets).flat().filter(item => item.name !== '새 항목').map((asset, idx) => (<option key={idx} value={asset.name}>{asset.name}</option>))}
                                         </select>
-                                        <div className="absolute inset-y-0 right-0 flex items-center px-4 pointer-events-none text-gray-500 group-hover:text-indigo-500 transition-colors">
-                                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" /></svg>
+                                        <div className="absolute inset-y-0 right-0 flex items-center px-3 pointer-events-none text-slate-400">
+                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" /></svg>
                                         </div>
                                     </div>
                                 </div>
                                 <div>
-                                    <label className="flex items-center gap-2 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">
+                                    <label className="flex items-center gap-2 text-xs font-bold text-slate-500 dark:text-slate-400 mb-2">
                                         <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
                                         잔여액 자동저축 계좌
                                     </label>
                                     <div className="relative group">
                                         <select 
-                                            className="w-full appearance-none bg-gray-50 dark:bg-gray-700/50 hover:bg-white dark:hover:bg-gray-700 border border-gray-200 dark:border-gray-600 text-gray-900 dark:text-white rounded-xl px-4 py-3.5 pr-10 focus:ring-2 focus:ring-emerald-500 focus:border-transparent font-bold transition-all cursor-pointer"
+                                            className="w-full appearance-none bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white rounded-xl px-3.5 py-2.5 pr-9 focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 text-xs sm:text-sm font-bold transition-all cursor-pointer"
                                             value={residualAccount} 
                                             onChange={e => setResidualAccount(e.target.value)}
                                         >
                                             {Object.values(assets).flat().filter(item => item.name !== '새 항목').map((asset, idx) => (<option key={idx} value={asset.name}>{asset.name}</option>))}
                                         </select>
-                                        <div className="absolute inset-y-0 right-0 flex items-center px-4 pointer-events-none text-gray-500 group-hover:text-emerald-500 transition-colors">
-                                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" /></svg>
+                                        <div className="absolute inset-y-0 right-0 flex items-center px-3 pointer-events-none text-slate-400">
+                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" /></svg>
                                         </div>
                                     </div>
                                 </div>
                             </div>
 
                             {/* 월급날 현금흐름 일괄 정산 바로가기 배너 */}
-                            <div className="mt-6 pt-5 border-t border-gray-100 dark:border-gray-700 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-indigo-50/60 dark:bg-indigo-950/30 p-4 rounded-2xl border border-indigo-100 dark:border-indigo-900/50">
+                            <div className="mt-5 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-slate-50/80 dark:bg-slate-800/50 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-700/70">
                                 <div className="flex items-center gap-3">
-                                    <span className="text-2xl bg-white dark:bg-gray-800 p-2 rounded-xl shadow-2xs">🗓️</span>
+                                    <span className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                                    </span>
                                     <div>
-                                        <div className="text-xs sm:text-sm font-black text-indigo-950 dark:text-indigo-200">
+                                        <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
                                             월급날 현금흐름 일괄 정산 (매월 {salaryDay || 25}일 자동 팝업)
                                         </div>
-                                        <p className="text-[11px] text-indigo-700/80 dark:text-indigo-300/80 mt-0.5">
-                                            저축·투자(주식 예수금 포함) 및 대출 상환 실행 여부를 체크하고, 미이체분과 다음 달 소비 예산을 [{mainCashFlowAccount}]에 즉시 플러스(+)합니다.
+                                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                            저축·투자 및 대출 상환 실행 여부를 체크하고, 미이체분과 다음 달 소비 예산을 [{mainCashFlowAccount}]에 즉시 반영합니다.
                                         </p>
                                     </div>
                                 </div>
                                 <button
                                     type="button"
                                     onClick={() => setIsPaydayModalOpen(true)}
-                                    className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black whitespace-nowrap shadow-sm transition-all active:scale-95 cursor-pointer self-end sm:self-center"
+                                    className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold whitespace-nowrap transition-colors active:scale-95 cursor-pointer self-end sm:self-center"
                                 >
-                                    💰 이번 달 월급 정산하기
+                                    이번 달 월급 정산
                                 </button>
                             </div>
                         </div>
 
                         {/* 3. 현금 흐름 상세 (영수증 vs 흐름도) */}
-                        <div className="bg-gray-50 dark:bg-gray-800/50 rounded-3xl p-6 sm:p-8 border border-gray-200 dark:border-gray-700 relative overflow-hidden">
-                            <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-gray-200 via-gray-300 to-gray-200 dark:from-gray-700 dark:via-gray-600 dark:to-gray-700 opacity-50"></div>
-                            
-                            <h4 className="text-base font-bold text-gray-900 dark:text-white mb-6 flex items-center justify-between">
+                        <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 sm:p-6 border border-slate-200/80 dark:border-slate-800 shadow-2xs relative overflow-hidden">
+                            <h4 className="text-sm sm:text-base font-black text-slate-900 dark:text-white mb-5 flex items-center justify-between">
                                 <span className="flex items-center gap-2">
-                                    <span>🧾</span> 월간 자금 흐름 리포트
+                                    <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                                    <span>월간 자금 흐름 리포트</span>
                                 </span>
                                 {/* Segment Control to toggle between Receipt and Flowchart */}
                                 <div className="flex bg-gray-200/50 dark:bg-gray-700/50 p-0.5 rounded-lg text-[10px] sm:text-xs">
@@ -8128,143 +8511,256 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                     el.focus();
                 };
 
-                const MemoContent = ({ isExpanded }) => (
-                    <div className="flex flex-col h-full w-full">
-                        <div className={`flex flex-wrap sm:flex-nowrap items-center justify-between bg-gray-100 dark:bg-gray-800 p-2 ${isExpanded ? 'rounded-t-xl' : 'rounded-t-lg mb-0'} border-b dark:border-gray-700 gap-y-2`}>
-                            {!isMemoGridView ? (
-                                <div className="flex items-center gap-1 order-2 sm:order-none">
-                                    <button onClick={() => setCurrentMemoIndex(Math.max(0, activeIndex - 1))} disabled={activeIndex === 0} className="p-0.5 sm:p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-30">
-                                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7" /></svg>
-                                    </button>
-                                    <span className="text-xs text-gray-500 dark:text-gray-400 font-mono">{activeIndex + 1} / {memos.length}</span>
-                                    <button onClick={() => setCurrentMemoIndex(Math.min(memos.length - 1, activeIndex + 1))} disabled={activeIndex === memos.length - 1} className="p-0.5 sm:p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-30">
-                                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7" /></svg>
-                                    </button>
-                                </div>
-                            ) : (
-                                <div className="px-2 text-xs sm:text-sm font-bold text-gray-600 dark:text-gray-300 order-2 sm:order-none">
-                                    모아보기 ({memos.length})
-                                </div>
-                            )}
+                const isMemoCollapsed = !!collapsedSections.memo;
+                const charCount = (currentMemo.content || '').length;
+                const lineCount = currentMemo.content ? currentMemo.content.split('\n').length : 0;
 
-                            <div className="w-full sm:w-auto sm:flex-1 order-1 sm:order-none flex items-center justify-center px-2">
-                                {!isMemoGridView && (
-                                    isEditingMemoTitle ? (
-                                        <div className="flex items-center gap-2 w-full max-w-[200px]">
-                                            <input type="text" value={tempMemoTitle} onChange={(e) => setTempMemoTitle(e.target.value)} className="w-full px-2 py-0.5 sm:py-1 text-sm text-gray-900 bg-white border border-blue-500 rounded focus:outline-none" autoFocus onKeyDown={(e) => e.key === 'Enter' && saveTitle()} onBlur={saveTitle} />
-                                        </div>
-                                    ) : (
-                                        <div className="flex items-center gap-2 group cursor-pointer" onClick={startEditingTitle}>
-                                            <span className="font-bold text-gray-700 dark:text-gray-200 text-sm truncate max-w-[120px] sm:max-w-[200px]">{currentMemo.title}</span>
-                                            <svg className="w-3 h-3 text-gray-400 group-hover:text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
-                                        </div>
-                                    )
+                const MemoContent = ({ isExpanded }) => (
+                    <div className={`bg-white dark:bg-slate-900 flex flex-col w-full overflow-hidden ${isExpanded ? 'h-full rounded-2xl' : 'rounded-2xl shadow-2xs border border-slate-200/80 dark:border-slate-800'}`}>
+                        {/* Clean Fintech 섹터 헤더 (클릭 시 접기/펼치기) */}
+                        <div
+                            onClick={!isExpanded ? () => toggleSection('memo') : undefined}
+                            className={`px-4 py-3 flex flex-wrap items-center justify-between gap-2 relative select-none transition-colors ${!isMemoCollapsed || isExpanded ? 'border-b border-slate-100 dark:border-slate-800' : ''} ${!isExpanded ? 'cursor-pointer hover:bg-slate-50/80 dark:hover:bg-slate-800/40' : ''}`}
+                        >
+                            <span className="absolute left-0 top-0 bottom-0 w-1 bg-amber-500" />
+                            <div className="flex items-center gap-2.5 min-w-0 pl-1">
+                                {!isExpanded && (
+                                    <svg className={`w-3.5 h-3.5 text-slate-400 transition-transform shrink-0 ${isMemoCollapsed ? '-rotate-90' : ''}`} fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                                    </svg>
+                                )}
+                                <span className="w-6 h-6 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                    </svg>
+                                </span>
+                                <h3 className="text-sm font-black text-slate-900 dark:text-white tracking-tight">메모</h3>
+                                <span className="text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 px-2 py-0.5 rounded-md">
+                                    {memos.length}개
+                                </span>
+                                {isMemoCollapsed && !isExpanded && currentMemo.title && (
+                                    <span className="hidden sm:inline text-xs text-slate-400 truncate max-w-[260px]">
+                                        · {currentMemo.title}
+                                    </span>
                                 )}
                             </div>
 
-                            <div className="flex items-center gap-1 order-3 sm:order-none">
-                                {!isMemoGridView && (
-                                    <div className="flex items-center bg-white dark:bg-gray-700 rounded-lg border dark:border-gray-600 sm:mr-2 px-1 scale-90 sm:scale-100 origin-right">
-                                        <button onClick={() => applyFormat('**', '**')} className="p-1 sm:p-1.5 text-xs font-black hover:text-blue-500 transition-colors" title="볼드 (B)">B</button>
-                                        <button onClick={() => applyFormat('__', '__')} className="p-1 sm:p-1.5 text-xs font-bold underline hover:text-blue-500 transition-colors" title="밑줄 (U)">U</button>
-                                        <div className="w-px h-3 bg-gray-300 dark:bg-gray-500 mx-0.5 sm:mx-1"></div>
-                                        <button 
-                                            onClick={() => setIsMemoPreview(!isMemoPreview)} 
-                                            className={`px-1.5 sm:px-2 py-1 text-[9px] sm:text-[10px] font-bold rounded transition-all ${isMemoPreview ? 'bg-blue-500 text-white' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-600'}`}
-                                        >
-                                            {isMemoPreview ? '편집' : '미리보기'}
-                                        </button>
-                                    </div>
-                                )}
-
-                                <button onClick={() => setIsMemoGridView(!isMemoGridView)} className={`p-0.5 sm:p-1 rounded ${isMemoGridView ? 'text-blue-600 bg-blue-100 dark:bg-blue-900/50' : 'text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700'}`} title="모아보기">
-                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>
+                            <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        if (isMemoCollapsed && !isExpanded) toggleSection('memo');
+                                        setIsMemoGridView(!isMemoGridView);
+                                    }}
+                                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-colors flex items-center gap-1 cursor-pointer ${
+                                        isMemoGridView
+                                            ? 'bg-slate-900 dark:bg-blue-600 text-white border-slate-900 dark:border-blue-600'
+                                            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50'
+                                    }`}
+                                    title="모아보기"
+                                >
+                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>
+                                    <span className="hidden sm:inline">모아보기</span>
                                 </button>
-                                
-                                {!isMemoGridView && (
-                                    <button onClick={handleAddMemo} className="p-0.5 sm:p-1 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded" title="새 메모 추가">
-                                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" /></svg>
-                                    </button>
-                                )}
-                                {!isMemoGridView && (
-                                    <button onClick={handleDeleteMemo} className="p-0.5 sm:p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded" title="현재 메모 삭제">
-                                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                                    </button>
-                                )}
-                                
-                                <div className="w-px h-5 bg-gray-300 dark:bg-gray-600 mx-0.5 sm:mx-1"></div>
-                                
-                                <button onClick={() => setIsMemoExpanded(!isMemoExpanded)} className={`p-0.5 sm:p-1 rounded hidden sm:block ${isMemoExpanded ? 'text-blue-600 bg-blue-100 dark:bg-blue-900/50' : 'text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700'}`} title={isMemoExpanded ? "원래 크기로" : "크게 보기"}>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        if (isMemoCollapsed && !isExpanded) toggleSection('memo');
+                                        handleAddMemo();
+                                        setIsMemoGridView(false);
+                                        setIsMemoPreview(false);
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-amber-400 text-slate-700 dark:text-slate-200 text-[11px] font-bold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
+                                    title="새 메모 추가"
+                                >
+                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" /></svg>
+                                    새 메모
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsMemoExpanded(!isMemoExpanded)}
+                                    className="hidden sm:inline-flex p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                    title={isMemoExpanded ? '원래 크기로' : '전체화면 확장'}
+                                >
                                     {isMemoExpanded ? (
-                                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 14h6m0 0v6m0-6l-7 7m17-11h-6m0 0V4m0 6l7-7" /></svg>
+                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
                                     ) : (
-                                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" /></svg>
+                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" /></svg>
                                     )}
                                 </button>
                             </div>
                         </div>
 
-                        {isMemoGridView ? (
-                            <div className={`flex-1 p-3 grid grid-cols-2 md:grid-cols-3 gap-3 overflow-y-auto ${isExpanded ? 'bg-gray-50 dark:bg-gray-900/50 rounded-b-xl' : 'bg-white dark:bg-gray-900 max-h-60 rounded-b-lg border-x border-b dark:border-gray-600'} custom-scrollbar`}>
-                                {memos.map((m, i) => (
-                                    <div key={m.id} onClick={() => { setCurrentMemoIndex(i); setIsMemoGridView(false); }} className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-3 cursor-pointer hover:shadow-md hover:border-blue-400 dark:hover:border-blue-500 transition-all flex flex-col h-32 relative group">
-                                        <div className="font-bold text-gray-800 dark:text-gray-200 text-sm truncate mb-1">{m.title}</div>
-                                        <div className="text-xs text-gray-500 dark:text-gray-400 line-clamp-3 overflow-hidden leading-relaxed">
-                                            {m.content?.replace(/\*\*|__/g, '') || '내용 없음'}
+                        {/* 본문 (접혀있으면 숨김) */}
+                        {(!isMemoCollapsed || isExpanded) && (
+                            isMemoGridView ? (
+                                <div className={`flex-1 p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3 overflow-y-auto custom-scrollbar ${isExpanded ? 'bg-slate-50/50 dark:bg-slate-950/30' : 'max-h-[420px]'}`}>
+                                    {memos.map((m, i) => (
+                                        <div
+                                            key={m.id}
+                                            onClick={() => { setCurrentMemoIndex(i); setIsMemoGridView(false); }}
+                                            className={`rounded-xl p-3.5 border cursor-pointer transition-all flex flex-col justify-between h-32 group ${
+                                                i === activeIndex
+                                                    ? 'bg-amber-50/40 dark:bg-amber-950/20 border-amber-300 dark:border-amber-700 shadow-2xs'
+                                                    : 'bg-white dark:bg-slate-800/80 border-slate-200/80 dark:border-slate-700 hover:border-amber-300 dark:hover:border-amber-600 hover:shadow-sm'
+                                            }`}
+                                        >
+                                            <div>
+                                                <div className="font-bold text-slate-900 dark:text-white text-xs truncate mb-1.5 flex items-center justify-between gap-1">
+                                                    <span className="truncate">{m.title || '제목 없음'}</span>
+                                                    {i === activeIndex && <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />}
+                                                </div>
+                                                <div className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-3 leading-relaxed">
+                                                    {m.content?.replace(/\*\*|__/g, '') || '내용이 비어 있습니다.'}
+                                                </div>
+                                            </div>
+                                            <div className="text-[10px] font-mono text-slate-400">
+                                                {(m.content || '').length}자
+                                            </div>
+                                        </div>
+                                    ))}
+                                    <button
+                                        type="button"
+                                        onClick={() => { handleAddMemo(); setIsMemoGridView(false); setIsMemoPreview(false); }}
+                                        className="rounded-xl p-3.5 border border-dashed border-slate-300 dark:border-slate-700 hover:border-amber-400 hover:bg-amber-50/30 dark:hover:bg-amber-950/20 flex flex-col items-center justify-center text-slate-400 hover:text-amber-600 h-32 transition-all cursor-pointer"
+                                    >
+                                        <svg className="w-5 h-5 mb-1" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" /></svg>
+                                        <span className="text-xs font-bold">새 메모 추가</span>
+                                    </button>
+                                </div>
+                            ) : (
+                                <div className={`flex flex-col md:flex-row flex-1 min-h-0 ${isExpanded ? '' : 'h-[360px] sm:h-[400px]'}`}>
+                                    {/* 좌측 노트 목록 레일 */}
+                                    <div className="w-full md:w-52 lg:w-56 shrink-0 border-b md:border-b-0 md:border-r border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/60 flex md:flex-col overflow-x-auto md:overflow-y-auto custom-scrollbar p-2 gap-1">
+                                        {memos.map((m, i) => {
+                                            const isActive = i === activeIndex;
+                                            const snippet = (m.content || '').replace(/\*\*|__/g, '').split('\n')[0] || '내용 없음';
+                                            return (
+                                                <button
+                                                    key={m.id}
+                                                    type="button"
+                                                    onClick={() => setCurrentMemoIndex(i)}
+                                                    className={`text-left px-2.5 py-2 rounded-xl transition-all shrink-0 md:shrink w-40 md:w-full cursor-pointer ${
+                                                        isActive
+                                                            ? 'bg-white dark:bg-slate-800 shadow-2xs ring-1 ring-slate-200/90 dark:ring-slate-700'
+                                                            : 'hover:bg-white/70 dark:hover:bg-slate-800/50 text-slate-500 dark:text-slate-400'
+                                                    }`}
+                                                >
+                                                    <div className={`text-xs font-bold truncate ${isActive ? 'text-slate-900 dark:text-white' : 'text-slate-700 dark:text-slate-300'}`}>
+                                                        {m.title || '제목 없음'}
+                                                    </div>
+                                                    <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                                                        {snippet}
+                                                    </div>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+
+                                    {/* 우측 노트 에디터 */}
+                                    <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-white dark:bg-slate-900">
+                                        {/* 노트 제목 + 서식/삭제 툴바 */}
+                                        <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                                            <input
+                                                type="text"
+                                                value={currentMemo.title || ''}
+                                                onChange={(e) => handleUpdateMemo('title', e.target.value)}
+                                                placeholder="메모 제목 입력..."
+                                                className="flex-1 min-w-0 bg-transparent text-sm sm:text-base font-black text-slate-900 dark:text-white placeholder-slate-300 dark:placeholder-slate-600 focus:outline-none truncate"
+                                            />
+                                            <div className="flex items-center gap-1 shrink-0">
+                                                <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800 rounded-lg p-0.5 border border-slate-200/70 dark:border-slate-700">
+                                                    <button
+                                                        type="button"
+                                                        onMouseDown={(e) => e.preventDefault()}
+                                                        onClick={() => applyFormat('**', '**')}
+                                                        className="px-2 py-0.5 text-[11px] font-black text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded cursor-pointer"
+                                                        title="굵게 (Ctrl+B)"
+                                                    >
+                                                        B
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onMouseDown={(e) => e.preventDefault()}
+                                                        onClick={() => applyFormat('__', '__')}
+                                                        className="px-2 py-0.5 text-[11px] font-bold underline text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded cursor-pointer"
+                                                        title="밑줄 (Ctrl+U)"
+                                                    >
+                                                        U
+                                                    </button>
+                                                    <span className="w-px h-3 bg-slate-300 dark:bg-slate-600 mx-0.5" />
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setIsMemoPreview(!isMemoPreview)}
+                                                        className={`px-2 py-0.5 text-[10px] font-bold rounded-md transition-all cursor-pointer ${
+                                                            isMemoPreview
+                                                                ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-300 shadow-2xs'
+                                                                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                                                        }`}
+                                                    >
+                                                        {isMemoPreview ? '편집하기' : '미리보기'}
+                                                    </button>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={handleDeleteMemo}
+                                                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                                                    title="현재 메모 삭제"
+                                                >
+                                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        {/* 본문 영역 */}
+                                        {isMemoPreview ? (
+                                            <div
+                                                onClick={() => {
+                                                    setIsMemoPreview(false);
+                                                    setTimeout(() => {
+                                                        const el = document.getElementById('memo-textarea');
+                                                        if (el) {
+                                                            el.focus();
+                                                            el.selectionStart = el.selectionEnd = el.value.length;
+                                                        }
+                                                    }, 30);
+                                                }}
+                                                className="flex-1 p-4 sm:p-5 overflow-y-auto custom-scrollbar text-sm leading-7 text-slate-700 dark:text-slate-200 cursor-text"
+                                                title="클릭하여 편집 모드로 전환"
+                                            >
+                                                {renderFormattedMemo(currentMemo.content)}
+                                            </div>
+                                        ) : (
+                                            <textarea
+                                                id="memo-textarea"
+                                                autoFocus
+                                                onBlur={() => setIsMemoPreview(true)}
+                                                onKeyDown={(e) => {
+                                                    if (e.ctrlKey || e.metaKey) {
+                                                        if (e.key.toLowerCase() === 'b') {
+                                                            e.preventDefault();
+                                                            applyFormat('**', '**');
+                                                        } else if (e.key.toLowerCase() === 'u') {
+                                                            e.preventDefault();
+                                                            applyFormat('__', '__');
+                                                        }
+                                                    }
+                                                }}
+                                                className="flex-1 w-full p-4 sm:p-5 bg-transparent focus:outline-none text-sm leading-7 text-slate-800 dark:text-slate-100 placeholder-slate-300 dark:placeholder-slate-600 resize-none custom-scrollbar"
+                                                placeholder="투자 원칙, 목표, 계좌 메모 등을 자유롭게 적어보세요. (**굵게**, __밑줄__ 지원)"
+                                                value={currentMemo.content}
+                                                onChange={(e) => handleUpdateMemo('content', e.target.value)}
+                                            />
+                                        )}
+
+                                        {/* 슬림 상태 푸터 */}
+                                        <div className="px-4 py-1.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50 flex items-center justify-between text-[10px] text-slate-400">
+                                            <span>Ctrl+B 굵게 · Ctrl+U 밑줄 · 클릭하여 바로 편집</span>
+                                            <span className="font-mono tabular-nums">{lineCount}줄 · {charCount}자</span>
                                         </div>
                                     </div>
-                                ))}
-                                <div onClick={() => { handleAddMemo(); setIsMemoGridView(false); }} className="bg-gray-50 dark:bg-gray-800/50 border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-lg p-3 cursor-pointer hover:bg-gray-100 dark:hover:bg-gray-700 transition-all flex flex-col items-center justify-center text-gray-400 hover:text-blue-500 hover:border-blue-300 h-32">
-                                    <span className="text-2xl mb-1">+</span>
-                                    <span className="text-xs font-bold">새 메모</span>
                                 </div>
-                            </div>
-                        ) : isMemoPreview ? (
-                            <div 
-                                onClick={() => {
-                                    setIsMemoPreview(false);
-                                    setTimeout(() => {
-                                        const el = document.getElementById('memo-textarea');
-                                        if (el) {
-                                            el.focus();
-                                            el.selectionStart = el.selectionEnd = el.value.length;
-                                        }
-                                    }, 40);
-                                }}
-                                className={`w-full p-4 sm:p-5 dark:bg-gray-900 dark:text-gray-200 overflow-y-auto custom-scrollbar leading-relaxed text-sm cursor-text hover:border-blue-400 dark:hover:border-blue-500 transition-colors ${
-                                    isExpanded 
-                                        ? 'flex-1 rounded-b-xl min-h-[400px]' 
-                                        : 'h-[600px] sm:h-[720px] min-h-[500px] border-x border-b border-gray-200 dark:border-gray-700 rounded-b-lg'
-                                }`}
-                                title="클릭하여 편집 모드로 전환"
-                            >
-                                {renderFormattedMemo(currentMemo.content)}
-                            </div>
-                        ) : (
-                            <textarea 
-                                id="memo-textarea"
-                                autoFocus
-                                onBlur={() => setIsMemoPreview(true)}
-                                onKeyDown={(e) => {
-                                    if (e.ctrlKey || e.metaKey) {
-                                        if (e.key.toLowerCase() === 'b') {
-                                            e.preventDefault();
-                                            applyFormat('**', '**');
-                                        } else if (e.key.toLowerCase() === 'u') {
-                                            e.preventDefault();
-                                            applyFormat('__', '__');
-                                        }
-                                    }
-                                }}
-                                className={`w-full p-4 sm:p-5 focus:outline-none dark:bg-gray-900 dark:text-white leading-relaxed text-sm ${
-                                    isExpanded 
-                                        ? 'flex-1 rounded-b-xl min-h-[400px]' 
-                                        : 'h-[600px] sm:h-[720px] min-h-[500px] border-x border-b border-gray-200 dark:border-gray-700 rounded-b-lg focus:ring-2 focus:ring-blue-500'
-                                } resize-none`} 
-                                placeholder="여기에 자유롭게 메모를 남겨보세요. (작성 후 다른 곳을 클릭하면 자동으로 볼드 미리보기가 적용됩니다)" 
-                                value={currentMemo.content} 
-                                onChange={(e) => handleUpdateMemo('content', e.target.value)} 
-                            />
+                            )
                         )}
                     </div>
                 );
@@ -8272,14 +8768,15 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                 if (isMemoExpanded) {
                     return (
                         <>
-                            <div className="h-[600px] sm:h-[720px] bg-gray-50 dark:bg-gray-800/50 rounded-lg flex flex-col items-center justify-center text-gray-400 border-2 border-dashed border-gray-200 dark:border-gray-700">
-                                <svg className="w-8 h-8 mb-2 text-gray-300 dark:text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" /></svg>
-                                <span className="text-sm font-medium">메모 확장 모드 사용 중</span>
-                                <button onClick={() => setIsMemoExpanded(false)} className="mt-2 text-xs text-blue-500 hover:underline">원래 크기로 돌아가기</button>
+                            <div className="h-[220px] bg-white dark:bg-slate-900 rounded-2xl flex flex-col items-center justify-center text-slate-400 border border-dashed border-slate-300 dark:border-slate-700">
+                                <span className="text-xs font-bold text-slate-500">메모 전체화면 모드 사용 중</span>
+                                <button type="button" onClick={() => setIsMemoExpanded(false)} className="mt-2 px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-50 cursor-pointer">
+                                    원래 크기로 돌아가기
+                                </button>
                             </div>
                             {ReactDOM.createPortal(
-                                <div className="fixed inset-0 z-[150] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 sm:p-10">
-                                    <div className="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-full h-full max-w-5xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-200">
+                                <div className="fixed inset-0 z-[150] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-10" onClick={() => setIsMemoExpanded(false)}>
+                                    <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200/80 dark:border-slate-700 w-full h-full max-w-5xl flex flex-col overflow-hidden animate-in zoom-in-95 duration-150" onClick={(e) => e.stopPropagation()}>
                                         {MemoContent({ isExpanded: true })}
                                     </div>
                                 </div>,
@@ -8362,76 +8859,90 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
 
                 // 섹터 테마 컬러 매핑
                 const sectorThemeMap = {
-                    deposit: { color: '#3B82F6', icon: '🏦', label: '입출금통장' },
-                    savings: { color: '#10B981', icon: '💰', label: '예적금/저축' },
-                    investment: { color: '#F97316', icon: '📈', label: '주식/투자' },
-                    pension: { color: '#A855F7', icon: '🏛️', label: '연금/퇴직' },
-                    realestate: { color: '#F59E0B', icon: '🏠', label: '부동산' },
-                    car: { color: '#06B6D4', icon: '🚗', label: '자동차' },
-                    misc: { color: '#6366F1', icon: '📦', label: '기타자산' }
+                    deposit: { color: '#3B82F6', label: '입출금통장' },
+                    savings: { color: '#10B981', label: '예적금/저축' },
+                    investment: { color: '#F97316', label: '주식/투자' },
+                    pension: { color: '#A855F7', label: '연금/퇴직' },
+                    realestate: { color: '#F59E0B', label: '부동산' },
+                    car: { color: '#06B6D4', label: '자동차' },
+                    misc: { color: '#6366F1', label: '기타자산' }
                 };
 
+                const isRebalanceCollapsed = !!collapsedSections.rebalance;
+
                 return (
-                    <div className="bg-amber-50/70 dark:bg-slate-900 rounded-3xl border border-amber-200/80 dark:border-amber-900/40 shadow-xs p-5 sm:p-7 space-y-6"> 
-                        {/* 1. 상단 타이틀 & 임계값 접기/펼치기 버튼 */}
-                        <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-amber-200/60 dark:border-amber-900/30">
-                            <div>
-                                <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
-                                    <span>⚖️</span> 리밸런싱 포트폴리오 목표 설정
-                                </h3>
-                                <p className="text-xs text-amber-800/70 dark:text-amber-400/70 mt-0.5 font-medium">
-                                    섹터 카드를 클릭하면 각 종목별 세부 비중 설정으로 회전합니다.
-                                </p>
+                    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden"> 
+                        {/* 1. 상단 타이틀 (클릭 시 접기/펼치기) & 임계값 버튼 */}
+                        <div
+                            onClick={() => toggleSection('rebalance')}
+                            className={`px-4 py-3 flex flex-wrap items-center justify-between gap-3 relative select-none cursor-pointer hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors ${!isRebalanceCollapsed ? 'border-b border-slate-100 dark:border-slate-800' : ''}`}
+                        >
+                            <span className="absolute left-0 top-0 bottom-0 w-1 bg-blue-500" />
+                            <div className="flex items-center gap-2.5 min-w-0 pl-1">
+                                <svg className={`w-3.5 h-3.5 text-slate-400 transition-transform shrink-0 ${isRebalanceCollapsed ? '-rotate-90' : ''}`} fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                                </svg>
+                                <span className="w-6 h-6 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" /></svg>
+                                </span>
+                                <div>
+                                    <h3 className="text-sm font-black text-slate-900 dark:text-white tracking-tight">
+                                        리밸런싱 포트폴리오 목표 설정
+                                    </h3>
+                                    {!isRebalanceCollapsed && (
+                                        <p className="text-[11px] text-slate-400">
+                                            섹터 카드를 클릭하면 각 종목별 세부 비중 설정으로 전환됩니다.
+                                        </p>
+                                    )}
+                                </div>
                             </div>
 
-                            {/* 세련된 임계값 토글 버튼 */}
                             <button
                                 type="button"
-                                onClick={() => setIsRebalanceThresholdOpen(prev => !prev)}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (isRebalanceCollapsed) toggleSection('rebalance');
+                                    setIsRebalanceThresholdOpen(prev => !prev);
+                                }}
                                 className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition-all flex items-center gap-1.5 cursor-pointer ${
                                     isRebalanceThresholdOpen 
-                                        ? 'bg-amber-500 text-white border-amber-600 shadow-xs' 
-                                        : 'bg-amber-100/70 dark:bg-slate-800 text-amber-900 dark:text-amber-200 border-amber-300/80 dark:border-amber-900/50 hover:bg-amber-200/70'
+                                        ? 'bg-slate-900 dark:bg-blue-600 text-white border-slate-900 dark:border-blue-600' 
+                                        : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
                                 }`}
                             >
-                                <span>⚙️</span>
                                 <span>임계값 설정</span>
-                                <span className="text-[10px] font-bold bg-amber-200/80 dark:bg-amber-950/80 text-amber-900 dark:text-amber-300 px-1.5 py-0.5 rounded">
+                                <span className="text-[10px] font-mono font-bold bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300 px-1.5 py-0.5 rounded">
                                     섹터 ±{rebalancingGlobal.sector?.warning ?? 5}% · 항목 ±{rebalancingGlobal.item?.warning ?? 5}%
                                 </span>
-                                <span className="text-[10px] transition-transform duration-200">
+                                <span className="text-[10px]">
                                     {isRebalanceThresholdOpen ? '▲' : '▼'}
                                 </span>
                             </button>
                         </div>
 
+                        {!isRebalanceCollapsed && (
+                        <div className="p-4 sm:p-5 space-y-5">
+
                         {/* 2. 접이식 임계값 세부 패널 */}
                         {isRebalanceThresholdOpen && (
-                            <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-50/60 via-slate-50 to-orange-50/40 dark:from-slate-850 dark:via-slate-800 dark:to-slate-850 border border-amber-200/80 dark:border-amber-900/40 shadow-xs animate-in fade-in duration-200 space-y-3">
+                            <div className="p-4 rounded-xl bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 animate-in fade-in duration-150 space-y-3">
                                 <div className="flex items-center justify-between">
-                                    <span className="text-xs font-black text-amber-700 dark:text-amber-400 flex items-center gap-1.5">
-                                        <span>⚙️</span> 리밸런싱 실행 임계값 상세 설정
+                                    <span className="text-xs font-black text-slate-800 dark:text-slate-200">
+                                        리밸런싱 실행 임계값 상세 설정
                                     </span>
                                     <span className="text-[11px] text-slate-400">목표 비중 대비 허용 오차 범위</span>
                                 </div>
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-                                    <div className="p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200/70 dark:border-slate-700 space-y-2">
-                                        <div className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
-                                            <span>📊</span> 섹터 단위 임계값
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 pt-1">
+                                    <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/70 dark:border-slate-700 space-y-2">
+                                        <div className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                                            섹터 단위 임계값
                                         </div>
                                         <div className="grid grid-cols-2 gap-2">
                                             <div>
                                                 <label className="block text-[11px] font-semibold text-slate-400 mb-1">경고 편차 (±%)</label>
                                                 <div className="flex items-center gap-1">
                                                     <span className="text-xs font-bold text-amber-500 font-mono">±</span>
-                                                    <input 
-                                                        type="number" 
-                                                        min="1"
-                                                        max="50"
-                                                        className="w-full border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:border-amber-500 outline-none" 
-                                                        value={rebalancingGlobal.sector?.warning ?? 5} 
-                                                        onChange={(e) => updateGlobalSetting('sector', 'warning', e.target.value)} 
-                                                    />
+                                                    <input type="number" min="1" max="50" className="w-full border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:border-blue-500 outline-none" value={rebalancingGlobal.sector?.warning ?? 5} onChange={(e) => updateGlobalSetting('sector', 'warning', e.target.value)} />
                                                     <span className="text-xs font-bold text-slate-400">%</span>
                                                 </div>
                                             </div>
@@ -8439,37 +8950,23 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                                 <label className="block text-[11px] font-semibold text-slate-400 mb-1">위험 편차 (±%)</label>
                                                 <div className="flex items-center gap-1">
                                                     <span className="text-xs font-bold text-rose-500 font-mono">±</span>
-                                                    <input 
-                                                        type="number" 
-                                                        min="1"
-                                                        max="50"
-                                                        className="w-full border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:border-rose-500 outline-none" 
-                                                        value={rebalancingGlobal.sector?.danger ?? 10} 
-                                                        onChange={(e) => updateGlobalSetting('sector', 'danger', e.target.value)} 
-                                                    />
+                                                    <input type="number" min="1" max="50" className="w-full border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:border-rose-500 outline-none" value={rebalancingGlobal.sector?.danger ?? 10} onChange={(e) => updateGlobalSetting('sector', 'danger', e.target.value)} />
                                                     <span className="text-xs font-bold text-slate-400">%</span>
                                                 </div>
                                             </div>
                                         </div>
                                     </div>
 
-                                    <div className="p-3 bg-white dark:bg-slate-800 rounded-xl border border-slate-200/70 dark:border-slate-700 space-y-2">
-                                        <div className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
-                                            <span>📦</span> 개별 종목(항목) 단위 임계값
+                                    <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/70 dark:border-slate-700 space-y-2">
+                                        <div className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                                            개별 종목(항목) 단위 임계값
                                         </div>
                                         <div className="grid grid-cols-2 gap-2">
                                             <div>
                                                 <label className="block text-[11px] font-semibold text-slate-400 mb-1">경고 편차 (±%)</label>
                                                 <div className="flex items-center gap-1">
                                                     <span className="text-xs font-bold text-amber-500 font-mono">±</span>
-                                                    <input 
-                                                        type="number" 
-                                                        min="1"
-                                                        max="50"
-                                                        className="w-full border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:border-amber-500 outline-none" 
-                                                        value={rebalancingGlobal.item?.warning ?? 5} 
-                                                        onChange={(e) => updateGlobalSetting('item', 'warning', e.target.value)} 
-                                                    />
+                                                    <input type="number" min="1" max="50" className="w-full border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:border-blue-500 outline-none" value={rebalancingGlobal.item?.warning ?? 5} onChange={(e) => updateGlobalSetting('item', 'warning', e.target.value)} />
                                                     <span className="text-xs font-bold text-slate-400">%</span>
                                                 </div>
                                             </div>
@@ -8477,14 +8974,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                                 <label className="block text-[11px] font-semibold text-slate-400 mb-1">위험 편차 (±%)</label>
                                                 <div className="flex items-center gap-1">
                                                     <span className="text-xs font-bold text-rose-500 font-mono">±</span>
-                                                    <input 
-                                                        type="number" 
-                                                        min="1"
-                                                        max="50"
-                                                        className="w-full border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:border-rose-500 outline-none" 
-                                                        value={rebalancingGlobal.item?.danger ?? 10} 
-                                                        onChange={(e) => updateGlobalSetting('item', 'danger', e.target.value)} 
-                                                    />
+                                                    <input type="number" min="1" max="50" className="w-full border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs font-mono font-bold bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:border-rose-500 outline-none" value={rebalancingGlobal.item?.danger ?? 10} onChange={(e) => updateGlobalSetting('item', 'danger', e.target.value)} />
                                                     <span className="text-xs font-bold text-slate-400">%</span>
                                                 </div>
                                             </div>
@@ -8498,21 +8988,20 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                         <StackedBarDisplay targets={rebalancingTargets} sectorInfo={sectorInfo} excludedSectors={excludedSectors} darkMode={darkMode} assetSectorOrder={assetSectorOrder} />
 
                         {/* 4. 컨트롤 바 (목표 비중 합계 & 목표 달성 기간 설정) */}
-                        <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-amber-100/50 dark:bg-slate-800/60 border border-amber-200/80 dark:border-amber-900/40">
-                            {/* 좌측: 목표 비중 총합 및 100% 자동 맞춤 */}
+                        <div className="flex flex-wrap items-center justify-between gap-4 p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/70">
                             <div className="flex items-center gap-3">
                                 <div>
-                                    <span className="text-[10px] font-bold text-amber-900/60 dark:text-slate-400 block">목표 비중 총합</span>
+                                    <span className="text-[10px] font-bold text-slate-400 block">목표 비중 총합</span>
                                     <div className="flex items-baseline gap-1.5">
-                                        <span className={`text-2xl font-black font-mono tracking-tight ${totalTarget === 100 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                                        <span className={`text-xl font-black font-mono tracking-tight ${totalTarget === 100 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
                                             {totalTarget}%
                                         </span>
                                         {totalTarget === 100 ? (
                                             <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-md border border-emerald-200/60">
-                                                ✓ 정상
+                                                정상
                                             </span>
                                         ) : (
-                                            <span className="text-[11px] font-bold text-rose-500 bg-rose-50 dark:bg-rose-950/60 px-2 py-0.5 rounded-md border border-rose-200/60 animate-pulse">
+                                            <span className="text-[11px] font-bold text-rose-500 bg-rose-50 dark:bg-rose-950/60 px-2 py-0.5 rounded-md border border-rose-200/60">
                                                 {totalTarget > 100 ? `+${totalTarget - 100}% 초과` : `${100 - totalTarget}% 부족`}
                                             </span>
                                         )}
@@ -8522,24 +9011,22 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                     type="button"
                                     onClick={handleNormalize} 
                                     disabled={totalTarget === 100}
-                                    className="px-3 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white text-xs font-black rounded-xl transition-all shadow-xs active:scale-95 disabled:opacity-30 disabled:pointer-events-none flex items-center gap-1 cursor-pointer"
+                                    className="px-3 py-1.5 bg-slate-900 dark:bg-blue-600 hover:opacity-90 text-white text-xs font-bold rounded-xl transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
                                 >
-                                    <span>⚡</span>
-                                    <span>비중 100% 맞춤</span>
+                                    비중 100% 맞춤
                                 </button>
                             </div>
 
-                            {/* 우측: 목표 달성 기간 설정 */}
                             <div className="flex items-center gap-3">
                                 <div className="text-right">
-                                    <span className="text-[10px] font-bold text-amber-900/60 dark:text-slate-400 block">목표 달성 기간</span>
+                                    <span className="text-[10px] font-bold text-slate-400 block">목표 달성 기간</span>
                                     <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">리밸런싱 제안 기간</span>
                                 </div>
-                                <div className="flex items-center gap-1 bg-white/90 dark:bg-slate-800 p-1 rounded-xl border border-amber-200/80 dark:border-slate-700 shadow-2xs">
+                                <div className="flex items-center gap-1 bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
                                     <button
                                         type="button"
                                         onClick={() => setRebalanceMonths(Math.max(1, (rebalanceMonths || 12) - 1))}
-                                        className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600 font-bold text-sm flex items-center justify-center transition-colors cursor-pointer"
+                                        className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 font-bold text-sm flex items-center justify-center transition-colors cursor-pointer"
                                         title="1개월 감소"
                                     >
                                         -
@@ -8556,7 +9043,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                     <button
                                         type="button"
                                         onClick={() => setRebalanceMonths(Math.min(120, (rebalanceMonths || 12) + 1))}
-                                        className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-600 font-bold text-sm flex items-center justify-center transition-colors cursor-pointer"
+                                        className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 font-bold text-sm flex items-center justify-center transition-colors cursor-pointer"
                                         title="1개월 증가"
                                     >
                                         +
@@ -8567,12 +9054,12 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
 
                         {/* 5. 예산 제약 알림 배너 */}
                         {calculation.rebalanceInfo && (
-                            <div className={`p-3.5 rounded-2xl border text-xs font-medium flex items-start sm:items-center gap-2.5 transition-all shadow-2xs ${
+                            <div className={`p-3 rounded-xl border text-xs font-medium flex items-start sm:items-center gap-2 transition-all ${
                                 calculation.rebalanceInfo.budgetLimited 
-                                    ? 'bg-amber-100/70 border-amber-300/80 text-amber-900 dark:bg-amber-950/40 dark:border-amber-800/60 dark:text-amber-200' 
-                                    : 'bg-emerald-50 border-emerald-300/80 text-emerald-900 dark:bg-emerald-950/40 dark:border-emerald-800/60 dark:text-emerald-200'
+                                    ? 'bg-amber-50/70 border-amber-200/80 text-amber-900 dark:bg-amber-950/30 dark:border-amber-800/60 dark:text-amber-200' 
+                                    : 'bg-emerald-50/70 border-emerald-200/80 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-800/60 dark:text-emerald-200'
                             }`}>
-                                <span className="text-base shrink-0 mt-0.5 sm:mt-0">{calculation.rebalanceInfo.budgetLimited ? '⚠️' : '✅'}</span>
+                                <span className={`w-2 h-2 rounded-full shrink-0 mt-1 sm:mt-0 ${calculation.rebalanceInfo.budgetLimited ? 'bg-amber-500' : 'bg-emerald-500'}`} />
                                 <div className="flex-1 leading-relaxed">
                                     {calculation.rebalanceInfo.totalGap === 0 ? (
                                         <span>현재 모든 자산 섹터가 설정된 목표 비중에 부합하여 균형을 유지하고 있습니다.</span>
@@ -8593,8 +9080,8 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                             </div>
                         )}
 
-                        {/* 6. 섹터별 카드 그리드 (앞면: 섹터 목표 비중 / 뒷면: 종목별 세부 비중 플립) */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        {/* 6. 섹터별 카드 그리드 */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                             {validSectors.map(sectorKey => {
                                 const currentValue = rebalancingTargets[sectorKey] ?? defaultPct;
                                 const actualValue = currentSectorTotals[sectorKey]?.percentage || 0;
@@ -8602,32 +9089,25 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                 const sectorAssets = assets[sectorKey] || [];
                                 const totalItemWeight = sectorAssets.reduce((sum, a) => sum + (currentItemTargets[a.id] ?? Math.round(100 / sectorAssets.length)), 0);
                                 const gap = currentValue - actualValue;
-                                const secTheme = sectorThemeMap[sectorKey] || { color: '#6366F1', icon: '📁', label: sectorKey };
+                                const secTheme = sectorThemeMap[sectorKey] || { color: '#6366F1', label: sectorKey };
 
                                 return (
                                     <div 
                                         key={sectorKey} 
-                                        className={`rounded-3xl p-5 transition-all duration-300 relative border flex flex-col justify-between select-none ${
+                                        className={`rounded-2xl p-4 transition-all duration-200 relative border flex flex-col justify-between select-none ${
                                             isEditing 
-                                                ? 'bg-gradient-to-b from-amber-100/90 via-white to-amber-50/50 dark:from-slate-800 dark:via-slate-850 dark:to-amber-950/30 border-amber-500 shadow-xl ring-2 ring-amber-400/40 scale-[1.02] z-20' 
-                                                : 'bg-white/95 dark:bg-slate-800/90 border-amber-200/70 dark:border-slate-700/60 hover:border-amber-400 dark:hover:border-amber-500 hover:shadow-md cursor-pointer group'
+                                                ? 'bg-blue-50/40 dark:bg-slate-800 border-blue-400 dark:border-blue-500 shadow-md ring-2 ring-blue-400/20 z-20' 
+                                                : 'bg-white dark:bg-slate-800/80 border-slate-200/80 dark:border-slate-700/70 hover:border-blue-300 dark:hover:border-blue-500 hover:shadow-md cursor-pointer group'
                                         }`} 
                                         onClick={() => {
                                             if (!isEditing) setEditingRebalanceSector(sectorKey);
                                         }}
                                     >
                                         {!isEditing ? (
-                                            // [Front Side] 섹터 목표 비중 설정
-                                            <div className="space-y-4">
-                                                {/* 상단: 섹터 아이콘 + 이름 + 세부 종목 힌트 */}
+                                            <div className="space-y-3.5">
                                                 <div className="flex justify-between items-start">
-                                                    <div className="flex items-center gap-2.5">
-                                                        <span 
-                                                            className="w-9 h-9 rounded-xl flex items-center justify-center text-lg shadow-2xs shrink-0" 
-                                                            style={{ backgroundColor: `${secTheme.color}18`, color: secTheme.color }}
-                                                        >
-                                                            {sectorInfo[sectorKey]?.icon || secTheme.icon}
-                                                        </span>
+                                                    <div className="flex items-center gap-2">
+                                                        {renderMinimalSectorIcon(sectorKey, secTheme.color)}
                                                         <div>
                                                             <h4 className="font-black text-slate-800 dark:text-slate-100 text-sm">
                                                                 {sectorInfo[sectorKey]?.name || secTheme.label}
@@ -8727,9 +9207,9 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                             <div className="animate-flip h-full flex flex-col justify-between space-y-3" onClick={(e) => e.stopPropagation()}>
                                                 {/* 백사이드 헤더 */}
                                                 <div className="flex justify-between items-center pb-2 border-b border-indigo-100 dark:border-slate-700">
-                                                    <div className="flex items-center gap-1.5 min-w-0">
-                                                        <span className="text-base shrink-0">{sectorInfo[sectorKey]?.icon || secTheme.icon}</span>
-                                                        <h4 className="text-xs font-black text-indigo-950 dark:text-indigo-200 truncate">
+                                                    <div className="flex items-center gap-2 min-w-0">
+                                                        {renderMinimalSectorIcon(sectorKey, secTheme.color)}
+                                                        <h4 className="text-xs font-black text-slate-900 dark:text-white truncate">
                                                             {sectorInfo[sectorKey]?.name} 세부 종목
                                                         </h4>
                                                     </div>
@@ -8803,6 +9283,8 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                 );
                             })}
                         </div>
+                        </div>
+                        )}
                     </div>
                 );
             };
@@ -8895,34 +9377,76 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                     ? purposeTagSummary.list.find(item => item.label === selectedPurposeTag) || null
                     : null;
 
+                const allSectorsCollapsed = assetSectorOrder.every(sk => !sectorInfo[sk] || !!hiddenSectors[sk]);
+                const toggleAllSectors = () => {
+                    const nextState = {};
+                    assetSectorOrder.forEach(sk => {
+                        if (sectorInfo[sk]) nextState[sk] = !allSectorsCollapsed;
+                    });
+                    setHiddenSectors(nextState);
+                };
+
                 return (
-                <div className="space-y-6"> 
-                    {/* 탭 내비게이션 */}
+                <div className="space-y-4"> 
+                    {/* 고밀도 프로 툴바: 검색 + 컴팩트 카드/고밀도 표 전환 + 모두 접기 */}
                     {!isExporting && (
-                        <div className="flex items-center gap-2">
-                            <button onClick={handlePrevTab} disabled={currentTabIndex <= 0} className="hidden sm:flex p-3 rounded-xl bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-30 transition-colors shadow-sm" title="이전 탭">
-                                <svg className="w-5 h-5 text-gray-600 dark:text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M15 19l-7-7 7-7" /></svg>
-                            </button>
-                            
-                            <div className="flex overflow-x-auto no-scrollbar gap-1.5 sm:gap-2 p-1 sm:p-1.5 bg-gray-100 dark:bg-gray-800/80 rounded-xl flex-1">
-                                {ASSET_TABS.map(tab => (
+                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                            <div className="relative flex-1 max-w-md">
+                                <svg className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                                <input
+                                    type="text"
+                                    value={assetSearchQuery}
+                                    onChange={(e) => setAssetSearchQuery(e.target.value)}
+                                    placeholder="전체 자산·부채 항목 검색..."
+                                    className="w-full pl-9 pr-8 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-all"
+                                />
+                                {assetSearchQuery && (
                                     <button
-                                        key={tab.id}
-                                        onClick={() => setActiveAssetTab(tab.id)}
-                                        className={`flex-1 min-w-[95px] sm:min-w-[110px] py-2 sm:py-2.5 px-2.5 sm:px-3 rounded-lg transition-all whitespace-nowrap ${
-                                            activeAssetTab === tab.id
-                                                ? 'bg-white dark:bg-gray-700 text-blue-600 dark:text-blue-400 shadow-md border border-gray-200 dark:border-gray-600 text-sm sm:text-base font-extrabold'
-                                                : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-200/50 dark:hover:bg-gray-700/50 text-xs sm:text-sm font-bold'
-                                        }`}
+                                        type="button"
+                                        onClick={() => setAssetSearchQuery('')}
+                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
                                     >
-                                        {tab.label}
+                                        ✕
                                     </button>
-                                ))}
+                                )}
                             </div>
 
-                            <button onClick={handleNextTab} disabled={currentTabIndex >= ASSET_TABS.length - 1} className="hidden sm:flex p-3 rounded-xl bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-30 transition-colors shadow-sm" title="다음 탭">
-                                <svg className="w-5 h-5 text-gray-600 dark:text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M9 5l7 7-7 7" /></svg>
-                            </button>
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700 text-xs font-bold">
+                                    <button
+                                        type="button"
+                                        onClick={() => setAssetViewMode('card')}
+                                        className={`px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 cursor-pointer ${
+                                            assetViewMode === 'card'
+                                                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+                                        }`}
+                                    >
+                                        <span>▦</span>
+                                        <span>카드</span>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setAssetViewMode('table')}
+                                        className={`px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 cursor-pointer ${
+                                            assetViewMode === 'table'
+                                                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
+                                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+                                        }`}
+                                    >
+                                        <span>☰</span>
+                                        <span>표</span>
+                                    </button>
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={toggleAllSectors}
+                                    className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:border-slate-300 transition-all cursor-pointer"
+                                >
+                                    {allSectorsCollapsed ? '모두 펼치기' : '모두 접기'}
+                                </button>
+                            </div>
                         </div>
                     )}
 
@@ -8931,8 +9455,8 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                         <div className="rounded-2xl bg-slate-50/90 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/70 px-3.5 py-2.5 sm:px-4 sm:py-3 space-y-2.5">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="text-[11px] sm:text-xs font-black text-slate-700 dark:text-slate-200 flex items-center gap-1 mr-1">
-                                        <span>🏷️</span>
+                                    <span className="text-[11px] sm:text-xs font-black text-slate-700 dark:text-slate-200 flex items-center gap-1.5 mr-1">
+                                        <svg className="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" /></svg>
                                         <span>목적별 자금 합산</span>
                                     </span>
                                     {purposeTagSummary.list.map(tagItem => {
@@ -8985,9 +9509,9 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                         <button
                                             key={`${accItem.assetId}-${aIdx}`}
                                             type="button"
-                                            onClick={() => setActiveAssetTab(accItem.tabId)}
+                                            onClick={() => setHiddenSectors(prev => ({ ...prev, [accItem.sectorKey]: false }))}
                                             className="px-2.5 py-1 rounded-lg bg-indigo-50/90 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-900 dark:text-indigo-200 border border-indigo-200/80 dark:border-indigo-800/70 text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                                            title="클릭 시 해당 계좌가 있는 탭으로 이동"
+                                            title="클릭 시 해당 계좌 섹터 펼치기"
                                         >
                                             <span className="text-slate-400 dark:text-slate-500 text-[10px]">{accItem.sectorName}</span>
                                             <span className="font-extrabold">{accItem.accountName}</span>
@@ -8999,137 +9523,657 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                         </div>
                     )}
                     
-                    <div 
-                        className="space-y-8 animate-in fade-in duration-300"
-                        onTouchStart={onTouchStart}
-                        onTouchMove={onTouchMove}
-                        onTouchEnd={onTouchEnd}
-                    >
+                    {assetViewMode === 'table' && !isExporting ? (() => {
+                        const query = assetSearchQuery.trim().toLowerCase();
+                        const themeColors = window.tailwind?.config?.theme?.extend?.colors || {};
+                        const grossTotalForShare = Math.max(1, calculation.currentGross || 0);
+                        let grandMonthlyContrib = 0;
+                        let grandMonthlyNetIncome = 0;
+                        let grandWeightedRateNum = 0;
+                        let grandNonLoanAmt = 0;
+
+                        const tableSectors = assetSectorOrder.map(sectorKey => {
+                            if (!sectorInfo[sectorKey]) return null;
+                            const sectorItems = assets[sectorKey] || [];
+                            const filteredEntries = sectorItems
+                                .map((asset, idx) => ({ asset, idx }))
+                                .filter(({ asset }) => {
+                                    if (!query) return true;
+                                    const nameMatch = (asset.name || '').toLowerCase().includes(query);
+                                    const sectorMatch = (sectorInfo[sectorKey]?.name || '').toLowerCase().includes(query);
+                                    const tagMatch = Array.isArray(asset.purposeTags) && asset.purposeTags.some(t => (t.label || '').toLowerCase().includes(query));
+                                    const stockMatch = Array.isArray(asset.linkedItems) && asset.linkedItems.some(s => (s.name || '').toLowerCase().includes(query) || (s.ticker || '').toLowerCase().includes(query));
+                                    return nameMatch || sectorMatch || tagMatch || stockMatch;
+                                });
+                            if (query && filteredEntries.length === 0) return null;
+
+                            const isLoan = sectorKey === 'loan';
+                            const sectorColor = sectorInfo[sectorKey].color;
+                            const colorObj = themeColors[sectorColor] || {};
+                            const accentColor = colorObj[500] || colorObj.start || (isLoan ? '#ef4444' : '#3b82f6');
+                            const sectorAmt = currentSectorTotals[sectorKey]?.amount || 0;
+                            const sectorPct = currentSectorTotals[sectorKey]?.percentage || 0;
+                            const sectorMonthlyContrib = filteredEntries.reduce((s, { asset }) => s + Number(asset.monthlyContrib || 0), 0);
+                            const sectorWeightedRate = filteredEntries.reduce((s, { asset }) => s + Math.max(0, Number(asset.amount || 0)) * Number(asset.rate || 0), 0) / Math.max(1, filteredEntries.reduce((s, { asset }) => s + Math.max(0, Number(asset.amount || 0)), 0));
+                            const sectorMonthlyNet = filteredEntries.reduce((s, { asset }) => {
+                                const amt = Number(asset.amount || 0);
+                                const rate = Number(asset.rate || 0);
+                                const fee = Number(asset.feeRate || 0);
+                                const monthlyGross = amt * (rate / 100 / 12);
+                                return s + (isLoan ? -monthlyGross : monthlyGross * (1 - fee / 100));
+                            }, 0);
+
+                            grandMonthlyContrib += sectorMonthlyContrib;
+                            grandMonthlyNetIncome += sectorMonthlyNet;
+                            if (!isLoan) {
+                                filteredEntries.forEach(({ asset }) => {
+                                    const a = Math.max(0, Number(asset.amount || 0));
+                                    grandNonLoanAmt += a;
+                                    grandWeightedRateNum += a * Number(asset.rate || 0);
+                                });
+                            }
+
+                            return {
+                                sectorKey,
+                                isLoan,
+                                accentColor,
+                                filteredEntries,
+                                sectorAmt,
+                                sectorPct,
+                                sectorMonthlyContrib,
+                                sectorWeightedRate,
+                                sectorMonthlyNet
+                            };
+                        }).filter(Boolean);
+
+                        const grandAvgRate = grandNonLoanAmt > 0 ? grandWeightedRateNum / grandNonLoanAmt : 0;
+
+                        return (
+                            <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xs border border-slate-200/80 dark:border-slate-800 overflow-hidden animate-in fade-in duration-200">
+                                <div className="overflow-x-auto custom-scrollbar">
+                                    <table className="w-full min-w-[780px] table-fixed text-xs text-left border-collapse">
+                                        <colgroup>
+                                            <col className="w-[215px] xl:w-[235px]" />
+                                            <col className="w-[126px]" />
+                                            <col className="w-[96px]" />
+                                            <col className="w-[84px]" />
+                                            <col className="w-[96px]" />
+                                            <col className="hidden xl:table-column w-[86px]" />
+                                            <col className="hidden lg:table-column w-[98px]" />
+                                            <col className="hidden xl:table-column w-[132px]" />
+                                            <col className="hidden md:table-column w-auto" />
+                                            <col className="w-[132px]" />
+                                        </colgroup>
+                                        <thead className="sticky top-0 z-10">
+                                            <tr className="border-b border-slate-200/80 dark:border-slate-800 text-[11px] text-slate-400 font-bold bg-slate-50 dark:bg-slate-900/95">
+                                                <th className="py-2.5 px-3">계좌 / 항목명</th>
+                                                <th className="py-2.5 px-2.5 text-right">잔액 (만)</th>
+                                                <th className="py-2.5 px-2.5 text-right">비중</th>
+                                                <th className="py-2.5 px-2 text-right">수익률(%)</th>
+                                                <th className="py-2.5 px-2 text-right">월납입(만)</th>
+                                                <th className="py-2.5 px-2 text-right hidden xl:table-cell">권장 납입</th>
+                                                <th className="py-2.5 px-2.5 text-right hidden lg:table-cell">월 예상수익</th>
+                                                <th className="py-2.5 px-2.5 hidden xl:table-cell">납입출처 · 상환</th>
+                                                <th className="py-2.5 px-2.5 hidden md:table-cell">꼬리표 · 메모</th>
+                                                <th className="py-2.5 px-3 text-right">관리</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                                            {tableSectors.map(({ sectorKey, isLoan, accentColor, filteredEntries, sectorAmt, sectorPct, sectorMonthlyContrib, sectorWeightedRate, sectorMonthlyNet }) => {
+                                                const isCollapsed = !!hiddenSectors[sectorKey];
+                                                const sectorRec = !isLoan ? (calculation.rebalanceInfo?.recs?.[sectorKey] || 0) : 0;
+
+                                                return (
+                                                    <React.Fragment key={sectorKey}>
+                                                        {/* 엑셀 스타일 섹터 그룹 소계 행 */}
+                                                        <tr
+                                                            onClick={() => setHiddenSectors(prev => ({ ...prev, [sectorKey]: !prev[sectorKey] }))}
+                                                            className="bg-slate-50/95 dark:bg-slate-800/70 hover:bg-slate-100/80 dark:hover:bg-slate-800 transition-colors cursor-pointer select-none border-t border-slate-200/80 dark:border-slate-700/80"
+                                                            style={{ boxShadow: `inset 4px 0 0 0 ${accentColor}` }}
+                                                        >
+                                                            <td className="py-2.5 pl-3.5 pr-2">
+                                                                <div className="flex items-center gap-2 min-w-0">
+                                                                    <svg className={`w-3.5 h-3.5 text-slate-400 transition-transform shrink-0 ${isCollapsed ? '-rotate-90' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 9l-7 7-7-7" /></svg>
+                                                                    {renderMinimalSectorIcon(sectorKey, accentColor)}
+                                                                    <span className="text-xs font-black text-slate-900 dark:text-white truncate">
+                                                                        {sectorInfo[sectorKey].name}
+                                                                    </span>
+                                                                    <span className="text-[10px] font-bold bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 px-1.5 py-0.5 rounded border border-slate-200/70 dark:border-slate-700 shrink-0">
+                                                                        {filteredEntries.length}
+                                                                    </span>
+                                                                    {excludedSectors.includes(sectorKey) && (
+                                                                        <span className="text-[9px] font-bold bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 px-1 py-0.5 rounded border border-rose-200/70 shrink-0">
+                                                                            제외
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            </td>
+                                                            <td className={`py-2.5 px-2.5 text-right font-mono font-black tabular-nums ${isLoan ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
+                                                                {formatNumber(sectorAmt, displayMode)}만
+                                                            </td>
+                                                            <td className="py-2.5 px-2.5 text-right">
+                                                                <div className="flex items-center justify-end gap-1.5">
+                                                                    <div className="w-8 h-1.5 rounded-full bg-slate-200/80 dark:bg-slate-700 overflow-hidden shrink-0">
+                                                                        <div className="h-full rounded-full" style={{ width: `${Math.min(100, sectorPct)}%`, backgroundColor: accentColor }} />
+                                                                    </div>
+                                                                    <span className="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300 tabular-nums w-9 text-right">
+                                                                        {formatPercent(sectorPct)}%
+                                                                    </span>
+                                                                </div>
+                                                            </td>
+                                                            <td className="py-2.5 px-2 text-right font-mono font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+                                                                {sectorWeightedRate.toFixed(1)}%
+                                                            </td>
+                                                            <td className="py-2.5 px-2 text-right font-mono font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+                                                                {sectorMonthlyContrib > 0 ? `${formatNumber(sectorMonthlyContrib, displayMode)}만` : '-'}
+                                                            </td>
+                                                            <td className="py-2.5 px-2 text-right hidden xl:table-cell">
+                                                                {Math.round(sectorRec) > 0 ? (
+                                                                    <span className="inline-block text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 border border-blue-200/60 dark:border-blue-800/60 tabular-nums">
+                                                                        +{formatNumber(Math.round(sectorRec), displayMode)}만
+                                                                    </span>
+                                                                ) : <span className="text-slate-300 dark:text-slate-600">-</span>}
+                                                            </td>
+                                                            <td className={`py-2.5 px-2.5 text-right font-mono font-bold tabular-nums hidden lg:table-cell ${sectorMonthlyNet > 0 ? 'text-emerald-600 dark:text-emerald-400' : sectorMonthlyNet < 0 ? 'text-rose-500 dark:text-rose-400' : 'text-slate-400'}`}>
+                                                                {Math.abs(sectorMonthlyNet) >= 0.05 ? `${sectorMonthlyNet > 0 ? '+' : ''}${formatNumber(sectorMonthlyNet, displayMode, 1)}만` : '-'}
+                                                            </td>
+                                                            <td className="py-2.5 px-2.5 hidden xl:table-cell" />
+                                                            <td className="py-2.5 px-2.5 hidden md:table-cell" />
+                                                            <td className="py-2.5 px-2.5 text-right whitespace-nowrap" onClick={e => e.stopPropagation()}>
+                                                                <div className="inline-flex items-center justify-end gap-1.5 flex-nowrap">
+                                                                    {!isLoan && (
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => toggleSectorExclusion(sectorKey)}
+                                                                            className={`px-2 py-1 rounded-md text-[11px] font-bold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                                                                                excludedSectors.includes(sectorKey)
+                                                                                    ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                                                                                    : 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:text-slate-800'
+                                                                            }`}
+                                                                        >
+                                                                            {excludedSectors.includes(sectorKey) ? '포함' : '제외'}
+                                                                        </button>
+                                                                    )}
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            setHiddenSectors(prev => ({ ...prev, [sectorKey]: false }));
+                                                                            addAsset(sectorKey);
+                                                                        }}
+                                                                        className="px-2 py-1 rounded-md text-[11px] font-bold whitespace-nowrap shrink-0 bg-white dark:bg-slate-900 hover:bg-blue-50 dark:hover:bg-blue-950/50 text-slate-700 dark:text-slate-200 hover:text-blue-600 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer"
+                                                                    >
+                                                                        + 추가
+                                                                    </button>
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+
+                                                        {/* 섹터 소속 계좌 행 */}
+                                                        {!isCollapsed && filteredEntries.map(({ asset, idx }) => {
+                                                            const assetKey = asset.id || `${sectorKey}-${idx}`;
+                                                            const itemRec = !isLoan ? (calculation.rebalanceInfo?.itemRecs?.[asset.id] || 0) : 0;
+                                                            const amt = Number(asset.amount || 0);
+                                                            const sharePct = isLoan
+                                                                ? (sectorAmt > 0 ? (amt / sectorAmt) * 100 : 0)
+                                                                : (amt / grossTotalForShare) * 100;
+                                                            const monthlyGross = amt * (Number(asset.rate || 0) / 100 / 12);
+                                                            const monthlyNet = isLoan ? -monthlyGross : monthlyGross * (1 - Number(asset.feeRate || 0) / 100);
+                                                            const assetPurposeTags = (!isLoan && Array.isArray(asset.purposeTags)) ? asset.purposeTags : [];
+                                                            const isTagFilterMatched = Boolean(selectedPurposeTag && assetPurposeTags.some(t => (t.label || '').trim() === selectedPurposeTag));
+                                                            const isCellEditing = (field) => editingTableCell?.key === assetKey && editingTableCell?.field === field;
+                                                            const startCellEdit = (field) => setEditingTableCell({ key: assetKey, field });
+                                                            const stopCellEdit = () => setEditingTableCell(null);
+                                                            const editPencilSvg = (
+                                                                <svg className="w-3 h-3 text-blue-500 opacity-0 group-hover/cell:opacity-100 transition-opacity shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                                                </svg>
+                                                            );
+
+                                                            return (
+                                                                <tr
+                                                                    key={assetKey}
+                                                                    className={`group/row hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors ${
+                                                                        excludedAssetIds.includes(asset.id) ? 'opacity-50' : ''
+                                                                    } ${isTagFilterMatched ? 'bg-indigo-50/40 dark:bg-indigo-950/20' : ''}`}
+                                                                >
+                                                                    {/* 1. 계좌명 (호버→클릭 인라인 편집) */}
+                                                                    <td className="py-1.5 pl-6 pr-2 font-bold text-slate-800 dark:text-slate-100">
+                                                                        {isCellEditing('name') ? (
+                                                                            <input
+                                                                                type="text"
+                                                                                autoFocus
+                                                                                value={asset.name}
+                                                                                onChange={(e) => updateAsset(sectorKey, idx, 'name', e.target.value)}
+                                                                                onBlur={stopCellEdit}
+                                                                                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') stopCellEdit(); }}
+                                                                                className="w-full px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-blue-500 ring-2 ring-blue-500/20 font-bold text-xs text-slate-900 dark:text-white outline-none"
+                                                                                placeholder={isLoan ? '대출명' : '계좌명'}
+                                                                            />
+                                                                        ) : (
+                                                                            <div
+                                                                                onClick={() => startCellEdit('name')}
+                                                                                className="group/cell flex items-center justify-between gap-1.5 px-1.5 py-1 -mx-1.5 rounded-lg hover:bg-blue-50/70 dark:hover:bg-blue-950/40 cursor-pointer transition-colors"
+                                                                                title="클릭하여 이름 수정"
+                                                                            >
+                                                                                <div className="flex items-center gap-1.5 min-w-0">
+                                                                                    <span className="truncate text-xs font-bold text-slate-800 dark:text-slate-100">
+                                                                                        {asset.name || (isLoan ? '대출명 입력' : '계좌명 입력')}
+                                                                                    </span>
+                                                                                    {excludedAssetIds.includes(asset.id) && (
+                                                                                        <span className="text-[9px] font-bold text-rose-500 bg-rose-50 dark:bg-rose-950/50 px-1 py-0.5 rounded shrink-0">제외</span>
+                                                                                    )}
+                                                                                </div>
+                                                                                {editPencilSvg}
+                                                                            </div>
+                                                                        )}
+                                                                    </td>
+
+                                                                    {/* 2. 잔액 (호버 시 연필 → 클릭 시 계산기 인풋 전환, 종목연동 시 종목모달 열기) */}
+                                                                    <td className="py-1.5 px-2 text-right">
+                                                                        {isCellEditing('amount') && !(asset.linkedItems?.length > 0) ? (
+                                                                            <CalculatorInput
+                                                                                autoFocus
+                                                                                value={asset.amount}
+                                                                                onChange={(e) => updateAsset(sectorKey, idx, 'amount', e.target.value)}
+                                                                                onBlurComplete={stopCellEdit}
+                                                                                className="w-full text-right font-mono font-black px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-blue-500 ring-2 ring-blue-500/20 text-xs text-slate-900 dark:text-white tabular-nums outline-none"
+                                                                                displayMode={displayMode}
+                                                                                placeholder="0"
+                                                                            />
+                                                                        ) : (
+                                                                            <div
+                                                                                onClick={() => {
+                                                                                    if (asset.linkedItems?.length > 0) {
+                                                                                        setStockLinkState({ sectorKey, index: idx, asset });
+                                                                                    } else {
+                                                                                        startCellEdit('amount');
+                                                                                    }
+                                                                                }}
+                                                                                className={`group/cell flex items-center justify-between gap-1 px-2 py-1 rounded-lg cursor-pointer transition-colors ${
+                                                                                    asset.linkedItems?.length > 0
+                                                                                        ? 'text-blue-700 dark:text-blue-300 hover:bg-blue-50/80 dark:hover:bg-blue-950/50'
+                                                                                        : 'text-slate-900 dark:text-white hover:bg-blue-50/70 dark:hover:bg-blue-950/40'
+                                                                                }`}
+                                                                                title={asset.linkedItems?.length > 0 ? '종목 연동 자동합산 (클릭하여 연동 종목 편집)' : '클릭하여 잔액 수정 (사칙연산 가능)'}
+                                                                            >
+                                                                                <span className="shrink-0">
+                                                                                    {asset.linkedItems?.length > 0 ? (
+                                                                                        <svg className="w-3 h-3 text-blue-500 opacity-60 group-hover/cell:opacity-100" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
+                                                                                    ) : editPencilSvg}
+                                                                                </span>
+                                                                                <span className="font-mono font-black text-xs tabular-nums">
+                                                                                    {formatNumber(asset.amount, displayMode)}
+                                                                                </span>
+                                                                            </div>
+                                                                        )}
+                                                                    </td>
+
+                                                                    {/* 3. 비중 + 미니 바 */}
+                                                                    <td className="py-1.5 px-2.5 text-right">
+                                                                        <div className="flex items-center justify-end gap-1.5">
+                                                                            <div className="w-8 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden shrink-0">
+                                                                                <div className="h-full rounded-full" style={{ width: `${Math.min(100, sharePct)}%`, backgroundColor: accentColor, opacity: 0.75 }} />
+                                                                            </div>
+                                                                            <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums w-9 text-right">
+                                                                                {formatPercent(sharePct)}%
+                                                                            </span>
+                                                                        </div>
+                                                                    </td>
+
+                                                                    {/* 4. 수익률 / 금리 (호버→클릭 인라인 편집) */}
+                                                                    <td className="py-1.5 px-1.5 text-right">
+                                                                        {isCellEditing('rate') ? (
+                                                                            <input
+                                                                                type="number"
+                                                                                step="0.1"
+                                                                                autoFocus
+                                                                                value={asset.rate ?? 0}
+                                                                                onChange={(e) => updateAsset(sectorKey, idx, 'rate', e.target.value)}
+                                                                                onBlur={stopCellEdit}
+                                                                                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') stopCellEdit(); }}
+                                                                                className="w-full text-right font-mono font-bold px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-blue-500 ring-2 ring-blue-500/20 text-xs tabular-nums outline-none"
+                                                                            />
+                                                                        ) : (
+                                                                            <div
+                                                                                onClick={() => startCellEdit('rate')}
+                                                                                className="group/cell flex items-center justify-between gap-1 px-1.5 py-1 rounded-lg hover:bg-blue-50/70 dark:hover:bg-blue-950/40 cursor-pointer transition-colors"
+                                                                                title="클릭하여 수익률/금리 수정"
+                                                                            >
+                                                                                {editPencilSvg}
+                                                                                <span className={`font-mono font-bold text-xs tabular-nums ${Number(asset.rate || 0) > 0 ? 'text-slate-800 dark:text-slate-200' : 'text-slate-400'}`}>
+                                                                                    {asset.rate || 0}%
+                                                                                </span>
+                                                                            </div>
+                                                                        )}
+                                                                    </td>
+
+                                                                    {/* 5. 월납입 / 월상환 (호버→클릭 인라인 편집) */}
+                                                                    <td className="py-1.5 px-1.5 text-right">
+                                                                        {isCellEditing('monthlyContrib') ? (
+                                                                            <CalculatorInput
+                                                                                autoFocus
+                                                                                value={asset.monthlyContrib || 0}
+                                                                                onChange={(e) => updateAsset(sectorKey, idx, 'monthlyContrib', e.target.value)}
+                                                                                onBlurComplete={stopCellEdit}
+                                                                                className="w-full text-right font-mono font-bold px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-blue-500 ring-2 ring-blue-500/20 text-xs tabular-nums outline-none"
+                                                                                displayMode={displayMode}
+                                                                            />
+                                                                        ) : (
+                                                                            <div
+                                                                                onClick={() => startCellEdit('monthlyContrib')}
+                                                                                className="group/cell flex items-center justify-between gap-1 px-1.5 py-1 rounded-lg hover:bg-blue-50/70 dark:hover:bg-blue-950/40 cursor-pointer transition-colors"
+                                                                                title="클릭하여 월납입/상환액 수정"
+                                                                            >
+                                                                                {editPencilSvg}
+                                                                                <span className={`font-mono font-bold text-xs tabular-nums ${Number(asset.monthlyContrib || 0) > 0 ? 'text-slate-800 dark:text-slate-200' : 'text-slate-300 dark:text-slate-600'}`}>
+                                                                                    {Number(asset.monthlyContrib || 0) > 0 ? `${formatNumber(asset.monthlyContrib, displayMode)}만` : '-'}
+                                                                                </span>
+                                                                            </div>
+                                                                        )}
+                                                                    </td>
+
+                                                                    {/* 6. 권장 납입 (1만 이상만 표시, +0만 방지) */}
+                                                                    <td className="py-1.5 px-2 text-right hidden xl:table-cell">
+                                                                        {Math.round(itemRec) > 0 ? (
+                                                                            <span className="inline-block text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-300 tabular-nums">
+                                                                                {displayMode === 'percent' ? '***' : `+${Math.round(itemRec).toLocaleString()}만`}
+                                                                            </span>
+                                                                        ) : (
+                                                                            <span className="text-slate-300 dark:text-slate-700">-</span>
+                                                                        )}
+                                                                    </td>
+
+                                                                    {/* 7. 월 예상수익 (세후) / 월 이자 */}
+                                                                    <td className={`py-1.5 px-2.5 text-right font-mono text-[11px] font-bold tabular-nums hidden lg:table-cell ${
+                                                                        monthlyNet > 0 ? 'text-emerald-600 dark:text-emerald-400' : monthlyNet < 0 ? 'text-rose-500 dark:text-rose-400' : 'text-slate-300 dark:text-slate-600'
+                                                                    }`}>
+                                                                        {Math.abs(monthlyNet) >= 0.05 ? `${monthlyNet > 0 ? '+' : ''}${formatNumber(monthlyNet, displayMode, 1)}만` : '-'}
+                                                                    </td>
+
+                                                                    {/* 8. 납입출처 / 상환방식 (호버→클릭 인라인 셀렉트) */}
+                                                                    <td className="py-1.5 px-2 hidden xl:table-cell">
+                                                                        {isCellEditing('source') ? (
+                                                                            isLoan ? (
+                                                                                <select
+                                                                                    autoFocus
+                                                                                    value={asset.repaymentMethod || '원리금균등'}
+                                                                                    onChange={(e) => { updateAsset(sectorKey, idx, 'repaymentMethod', e.target.value); stopCellEdit(); }}
+                                                                                    onBlur={stopCellEdit}
+                                                                                    className="w-full bg-white dark:bg-slate-800 border border-blue-500 ring-2 ring-blue-500/20 rounded-lg px-1.5 py-1 text-[11px] font-bold text-slate-800 dark:text-white outline-none"
+                                                                                >
+                                                                                    <option value="원리금균등">원리금균등</option>
+                                                                                    <option value="원금균등">원금균등</option>
+                                                                                    <option value="만기일시">만기일시</option>
+                                                                                </select>
+                                                                            ) : (
+                                                                                <select
+                                                                                    autoFocus
+                                                                                    value={asset.monthlyContributionFrom || window.MONTHLY_INCOME_SOURCE}
+                                                                                    onChange={(e) => { updateAsset(sectorKey, idx, 'monthlyContributionFrom', e.target.value); stopCellEdit(); }}
+                                                                                    onBlur={stopCellEdit}
+                                                                                    className="w-full bg-white dark:bg-slate-800 border border-blue-500 ring-2 ring-blue-500/20 rounded-lg px-1.5 py-1 text-[11px] font-bold text-slate-800 dark:text-white outline-none"
+                                                                                >
+                                                                                    <option value={window.MONTHLY_INCOME_SOURCE}>{window.MONTHLY_INCOME_SOURCE}</option>
+                                                                                    {accountOptions.filter(name => name !== asset.name).map((name, i) => (
+                                                                                        <option key={i} value={name}>{name}</option>
+                                                                                    ))}
+                                                                                </select>
+                                                                            )
+                                                                        ) : (
+                                                                            <div
+                                                                                onClick={() => startCellEdit('source')}
+                                                                                className="group/cell flex items-center justify-between gap-1 px-1.5 py-1 -mx-1 rounded-lg hover:bg-blue-50/70 dark:hover:bg-blue-950/40 cursor-pointer transition-colors"
+                                                                                title={isLoan ? '클릭하여 상환 방식 변경' : '클릭하여 납입 출처 변경'}
+                                                                            >
+                                                                                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                                                                                    {isLoan ? (asset.repaymentMethod || '원리금균등') : (asset.monthlyContributionFrom || window.MONTHLY_INCOME_SOURCE)}
+                                                                                </span>
+                                                                                {editPencilSvg}
+                                                                            </div>
+                                                                        )}
+                                                                    </td>
+
+                                                                    {/* 9. 꼬리표 · 메모 (메모 클릭 시 바로 인라인 편집) */}
+                                                                    <td className="py-1.5 px-2.5 hidden md:table-cell">
+                                                                        {isCellEditing('memo') ? (
+                                                                            <input
+                                                                                type="text"
+                                                                                autoFocus
+                                                                                value={asset.memo || ''}
+                                                                                onChange={(e) => updateAsset(sectorKey, idx, 'memo', e.target.value)}
+                                                                                onBlur={stopCellEdit}
+                                                                                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') stopCellEdit(); }}
+                                                                                placeholder="메모 입력 (Enter 저장)"
+                                                                                className="w-full px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-blue-500 ring-2 ring-blue-500/20 text-[11px] text-slate-800 dark:text-white outline-none"
+                                                                            />
+                                                                        ) : (
+                                                                            <div className="flex items-center gap-1 min-w-0">
+                                                                                {assetPurposeTags.map(tag => (
+                                                                                    <span
+                                                                                        key={tag.id}
+                                                                                        onClick={() => setSelectedPurposeTag(prev => prev === tag.label ? null : tag.label)}
+                                                                                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 cursor-pointer border ${
+                                                                                            selectedPurposeTag === tag.label
+                                                                                                ? 'bg-indigo-600 text-white border-indigo-600'
+                                                                                                : 'bg-indigo-50/80 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200/60 dark:border-indigo-800/60'
+                                                                                        }`}
+                                                                                    >
+                                                                                        {tag.label} {formatNumber(tag.amount, displayMode)}만
+                                                                                    </span>
+                                                                                ))}
+                                                                                {isLoan && asset.maturityMonth && (
+                                                                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 text-[10px] font-mono shrink-0">
+                                                                                        {asset.maturityMonth}개월
+                                                                                    </span>
+                                                                                )}
+                                                                                <div
+                                                                                    onClick={() => startCellEdit('memo')}
+                                                                                    className="group/cell flex items-center justify-between gap-1 flex-1 min-w-0 px-1.5 py-1 rounded-lg hover:bg-blue-50/70 dark:hover:bg-blue-950/40 cursor-pointer transition-colors"
+                                                                                    title="클릭하여 메모 수정"
+                                                                                >
+                                                                                    <span className={`text-[11px] truncate ${asset.memo ? 'text-slate-500 dark:text-slate-400' : 'text-slate-300 dark:text-slate-700 group-hover/row:text-slate-400'}`}>
+                                                                                        {asset.memo || '메모 추가...'}
+                                                                                    </span>
+                                                                                    {editPencilSvg}
+                                                                                </div>
+                                                                            </div>
+                                                                        )}
+                                                                    </td>
+
+                                                                    {/* 10. 관리 액션 (종목연동 + ⋯ 세부옵션 + 🗑️ 삭제) */}
+                                                                    <td className="py-1.5 px-2.5 text-right whitespace-nowrap">
+                                                                        <div className="inline-flex items-center justify-end gap-1 flex-nowrap">
+                                                                            {!isLoan && (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => setStockLinkState({ sectorKey, index: idx, asset })}
+                                                                                    className={`px-1.5 py-1 rounded-md font-bold text-[10px] inline-flex items-center gap-0.5 shrink-0 cursor-pointer transition-all ${
+                                                                                        asset.linkedItems?.length > 0
+                                                                                            ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300'
+                                                                                            : 'opacity-0 group-hover/row:opacity-100 bg-slate-100 dark:bg-slate-800 text-slate-400 hover:text-blue-600'
+                                                                                    }`}
+                                                                                    title="실시간 주식/코인 종목 연동"
+                                                                                >
+                                                                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
+                                                                                    {asset.linkedItems?.length > 0 && <span className="font-mono">{asset.linkedItems.length}</span>}
+                                                                                </button>
+                                                                            )}
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => setEditingAssetModal({ sectorKey, idx })}
+                                                                                className="p-1 rounded-md text-slate-400 opacity-45 group-hover/row:opacity-100 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 transition-all cursor-pointer"
+                                                                                title="세부 옵션 (수수료·세금, 대출 만기, 비중 제외)"
+                                                                            >
+                                                                                <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+                                                                                    <path d="M6 10a2 2 0 11-4 0 2 2 0 014 0zM12 10a2 2 0 11-4 0 2 2 0 014 0zM16 12a2 2 0 100-4 2 2 0 000 4z" />
+                                                                                </svg>
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => removeAsset(sectorKey, idx)}
+                                                                                className="p-1 rounded-md text-slate-400 opacity-45 group-hover/row:opacity-100 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 shrink-0 transition-all cursor-pointer"
+                                                                                title="항목 삭제"
+                                                                            >
+                                                                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                                                </svg>
+                                                                            </button>
+                                                                        </div>
+                                                                    </td>
+                                                                </tr>
+                                                            );
+                                                        })}
+
+                                                        {!isCollapsed && filteredEntries.length === 0 && (
+                                                            <tr>
+                                                                <td colSpan={10} className="py-3 px-6 text-center text-[11px] text-slate-400">
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => addAsset(sectorKey)}
+                                                                        className="text-blue-600 dark:text-blue-400 font-bold hover:underline cursor-pointer"
+                                                                    >
+                                                                        + {sectorInfo[sectorKey].name} 첫 번째 항목 추가하기
+                                                                    </button>
+                                                                </td>
+                                                            </tr>
+                                                        )}
+                                                    </React.Fragment>
+                                                );
+                                            })}
+                                        </tbody>
+                                        <tfoot>
+                                            <tr className="bg-slate-100/90 dark:bg-slate-800/90 border-t-2 border-slate-200 dark:border-slate-700 font-black text-slate-900 dark:text-white">
+                                                <td className="py-2.5 px-3 text-xs">
+                                                    합계 <span className="text-[10px] font-semibold text-slate-400 ml-1">순자산 {formatNumber(calculation.currentNet, displayMode)}만</span>
+                                                </td>
+                                                <td className="py-2.5 px-2.5 text-right font-mono tabular-nums">
+                                                    {formatNumber(calculation.currentGross, displayMode)}만
+                                                </td>
+                                                <td className="py-2.5 px-2.5 text-right font-mono text-[11px] text-slate-500 tabular-nums">
+                                                    100.0%
+                                                </td>
+                                                <td className="py-2.5 px-2 text-right font-mono text-[11px] text-slate-600 dark:text-slate-300 tabular-nums" title="자산 가중평균 수익률">
+                                                    {grandAvgRate.toFixed(1)}%
+                                                </td>
+                                                <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                                                    {formatNumber(grandMonthlyContrib, displayMode)}만
+                                                </td>
+                                                <td className="py-2.5 px-2 hidden xl:table-cell" />
+                                                <td className={`py-2.5 px-2.5 text-right font-mono tabular-nums hidden lg:table-cell ${grandMonthlyNetIncome >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                                                    {grandMonthlyNetIncome > 0 ? '+' : ''}{formatNumber(grandMonthlyNetIncome, displayMode, 1)}만
+                                                </td>
+                                                <td className="py-2.5 px-2.5 hidden xl:table-cell" />
+                                                <td className="py-2.5 px-2.5 hidden md:table-cell text-[10px] font-medium text-slate-400">
+                                                    월 예상수익은 세후 기준 (대출은 월 이자 차감)
+                                                </td>
+                                                <td className="py-2.5 px-3" />
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </div>
+                            </div>
+                        );
+                    })() : (
+                    <div className="space-y-4 animate-in fade-in duration-300">
                     {assetSectorOrder.map((sectorKey, index) => {
                         if (!sectorInfo[sectorKey]) return null;
-                        if (!isExporting && !visibleSectors.includes(sectorKey)) return null;
+                        const query = assetSearchQuery.trim().toLowerCase();
+                        const sectorItems = assets[sectorKey] || [];
+                        const filteredEntries = sectorItems
+                            .map((asset, idx) => ({ asset, idx }))
+                            .filter(({ asset }) => {
+                                if (!query) return true;
+                                const nameMatch = (asset.name || '').toLowerCase().includes(query);
+                                const sectorMatch = (sectorInfo[sectorKey]?.name || '').toLowerCase().includes(query);
+                                const tagMatch = Array.isArray(asset.purposeTags) && asset.purposeTags.some(t => (t.label || '').toLowerCase().includes(query));
+                                const stockMatch = Array.isArray(asset.linkedItems) && asset.linkedItems.some(s => (s.name || '').toLowerCase().includes(query) || (s.ticker || '').toLowerCase().includes(query));
+                                return nameMatch || sectorMatch || tagMatch || stockMatch;
+                            });
+                        if (query && filteredEntries.length === 0) return null;
 
                         const isLoan = sectorKey === 'loan';
-                        
-                        // [수정] Tailwind JIT가 동적 클래스를 감지하지 못하는 문제 해결을 위해 인라인 스타일로 변경
                         const sectorColor = sectorInfo[sectorKey].color;
                         const themeColors = window.tailwind?.config?.theme?.extend?.colors || {};
                         const colorObj = themeColors[sectorColor] || {};
-                        
-                        // [수정] config.js에 정의된 색상값 사용 (다크모드 지원)
-                        let startColor = colorObj.start || '#6366f1'; 
-                        let endColor = colorObj.end || '#a855f7';
-
-                        if (darkMode && colorObj.darkStart && colorObj.darkEnd) {
-                            startColor = colorObj.darkStart;
-                            endColor = colorObj.darkEnd;
-                        }
-
-                        const gradientStyle = { background: `linear-gradient(to right, ${startColor}, ${endColor})` };
+                        const accentColor = colorObj[500] || colorObj.start || (isLoan ? '#ef4444' : '#3b82f6');
+                        const sectorPct = currentSectorTotals[sectorKey]?.percentage || 0;
 
                             return (
-                                <div key={sectorKey} className="bg-white dark:bg-gray-800 rounded-2xl shadow-lg border border-gray-100 dark:border-gray-700 overflow-hidden transition-all duration-300 hover:shadow-xl">
-                                    {/* Header: 모바일/PC 반응형 최적화 헤더 */}
-                                    <div className="px-3.5 sm:px-6 py-2.5 sm:py-3.5 text-white flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-2 sm:gap-3" style={gradientStyle}>
-                                        <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 cursor-pointer flex-1 min-w-0" onClick={()=> setHiddenSectors(prev=> ({...prev, [sectorKey]: !prev[sectorKey]}))}>
-                                            <div className="flex items-center justify-between sm:justify-start gap-2.5 w-full sm:w-auto">
-                                                <div className="flex items-center gap-2.5 min-w-0">
-                                                    <div className="w-9 h-9 sm:w-10 sm:h-10 bg-white/20 rounded-xl backdrop-blur-sm shadow-inner flex items-center justify-center shrink-0">
-                                                        <span className="text-lg sm:text-xl">{sectorInfo[sectorKey].icon}</span>
-                                                    </div>
-                                                    <div className="flex items-center gap-1.5 min-w-0">
-                                                        <h3 className="text-sm sm:text-lg font-extrabold flex items-center gap-1 tracking-tight truncate">
-                                                            {sectorInfo[sectorKey].name}
-                                                        </h3>
-                                                        <span className="text-[11px] sm:text-xs font-semibold bg-white/20 px-1.5 sm:px-2 py-0.5 rounded-full border border-white/15 shrink-0">
-                                                            {assets[sectorKey]?.length || 0}개
-                                                        </span>
-                                                        {excludedSectors.includes(sectorKey) && (
-                                                            <span className="text-[9px] sm:text-[10px] font-black bg-rose-500/40 text-rose-100 px-1.5 py-0.5 rounded-full border border-rose-400/30 shrink-0">
-                                                                제외됨
-                                                            </span>
-                                                        )}
-                                                    </div>
-                                                </div>
-
-                                                {/* 모바일 화면 우측 전용 액션 버튼 (헤더 높이 절약) */}
-                                                <div className="flex sm:hidden items-center gap-1 shrink-0" onClick={e => e.stopPropagation()}>
-                                                    {!isLoan && (
-                                                        <button 
-                                                            type="button"
-                                                            onClick={() => toggleSectorExclusion(sectorKey)}
-                                                            className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-all border active:scale-95 flex items-center gap-1 shadow-2xs ${
-                                                                excludedSectors.includes(sectorKey)
-                                                                    ? 'bg-rose-500/25 text-rose-100 border-rose-400/40'
-                                                                    : 'bg-white/15 text-white border-white/20'
-                                                            }`}
-                                                        >
-                                                            {excludedSectors.includes(sectorKey) ? '포함' : '비중 제외'}
-                                                        </button>
-                                                    )}
-                                                    <button 
-                                                        type="button"
-                                                        onClick={() => addAsset(sectorKey)} 
-                                                        className={`bg-white text-${sectorColor}-600 px-2.5 py-1 rounded-lg text-xs font-bold transition-all shadow-xs flex items-center gap-0.5 active:scale-95`}
-                                                    >
-                                                        <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" /></svg>
-                                                        추가
-                                                    </button>
-                                                </div>
-                                            </div>
-
-                                            {/* 2행: 총액(비중)과 권장 납입액 */}
-                                            <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-sm text-white/95 font-semibold flex-wrap pl-11 sm:pl-0">
-                                                <span className="hidden sm:inline text-white/40 select-none">|</span>
-                                                <span>총 {formatNumber(currentSectorTotals[sectorKey]?.amount || 0, displayMode)}만원 <span className="text-white/80 font-normal text-[10px] sm:text-xs">({formatPercent(currentSectorTotals[sectorKey]?.percentage || 0)}%)</span></span>
-                                                {!isLoan && calculation.rebalanceInfo?.recs[sectorKey] > 0 && (
-                                                    <span className="bg-white/25 backdrop-blur-xs px-1.5 sm:px-2 py-0.5 rounded-lg text-[10px] sm:text-xs font-bold border border-white/20 shadow-2xs whitespace-nowrap">
-                                                        권장 납입: {formatNumber(calculation.rebalanceInfo.recs[sectorKey], displayMode)}만
-                                                    </span>
-                                                )}
-                                            </div>
+                                <div key={sectorKey} className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xs border border-slate-200/80 dark:border-slate-800 overflow-hidden transition-all">
+                                    {/* Clean Fintech 섹터 아코디언 헤더 (좌측 컬러 액센트 바) */}
+                                    <div className="px-4 py-3 flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 dark:border-slate-800 relative">
+                                        <span className="absolute left-0 top-0 bottom-0 w-1" style={{ backgroundColor: accentColor }} />
+                                        <div
+                                            className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-0 pl-1"
+                                            onClick={() => setHiddenSectors(prev => ({ ...prev, [sectorKey]: !prev[sectorKey] }))}
+                                        >
+                                            <svg className={`w-3.5 h-3.5 text-slate-400 transition-transform shrink-0 ${hiddenSectors[sectorKey] ? '-rotate-90' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 9l-7 7-7-7" /></svg>
+                                            {renderMinimalSectorIcon(sectorKey, accentColor)}
+                                            <h3 className="text-sm font-black text-slate-900 dark:text-white tracking-tight truncate">
+                                                {sectorInfo[sectorKey].name}
+                                            </h3>
+                                            <span className="text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 px-2 py-0.5 rounded-md shrink-0">
+                                                {filteredEntries.length}건
+                                            </span>
+                                            {excludedSectors.includes(sectorKey) && (
+                                                <span className="text-[10px] font-bold bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 px-1.5 py-0.5 rounded-md border border-rose-200/70 dark:border-rose-800 shrink-0">
+                                                    비중 제외
+                                                </span>
+                                            )}
+                                            {!isLoan && calculation.rebalanceInfo?.recs[sectorKey] > 0 && (
+                                                <span className="hidden md:inline-flex text-[10px] font-bold bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-300 px-2 py-0.5 rounded-md border border-blue-200/60 dark:border-blue-800/60 shrink-0">
+                                                    권장 +{formatNumber(calculation.rebalanceInfo.recs[sectorKey], displayMode)}만
+                                                </span>
+                                            )}
                                         </div>
 
-                                        {/* PC 전용 우측 액션 버튼 */}
-                                        <div className="hidden sm:flex items-center gap-2 shrink-0">
+                                        <div className="flex items-center gap-2.5 shrink-0" onClick={e => e.stopPropagation()}>
+                                            <div className="flex items-center gap-2 text-right">
+                                                <span className={`text-sm font-black tabular-nums ${isLoan ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
+                                                    {formatNumber(currentSectorTotals[sectorKey]?.amount || 0, displayMode)}만원
+                                                </span>
+                                                <div className="hidden sm:flex items-center gap-1.5">
+                                                    <div className="w-12 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                                        <div className="h-full rounded-full" style={{ width: `${Math.min(100, sectorPct)}%`, backgroundColor: accentColor }} />
+                                                    </div>
+                                                    <span className="text-[11px] font-mono text-slate-400 w-10 text-right">{formatPercent(sectorPct)}%</span>
+                                                </div>
+                                            </div>
+
                                             {!isLoan && (
-                                                <button 
+                                                <button
+                                                    type="button"
                                                     onClick={() => toggleSectorExclusion(sectorKey)}
-                                                    className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all border active:scale-95 flex items-center gap-1 shadow-2xs ${
+                                                    className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
                                                         excludedSectors.includes(sectorKey)
-                                                            ? 'bg-rose-500/25 text-rose-100 border-rose-400/40 hover:bg-rose-500/35'
-                                                            : 'bg-white/15 text-white border-white/20 hover:bg-white/25'
+                                                            ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-300 border-rose-200 dark:border-rose-800'
+                                                            : 'bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:text-slate-800'
                                                     }`}
                                                 >
-                                                    {excludedSectors.includes(sectorKey) ? (
-                                                        <>
-                                                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
-                                                            비중 포함
-                                                        </>
-                                                    ) : (
-                                                        <>
-                                                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M13.828 10.172a4 4 0 00-5.656 0m-4 4a8 8 0 0011.314 0M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M3 3l18 18" /></svg>
-                                                            비중 제외
-                                                        </>
-                                                    )}
+                                                    {excludedSectors.includes(sectorKey) ? '포함' : '제외'}
                                                 </button>
                                             )}
-                                            <button onClick={() => addAsset(sectorKey)} className={`bg-white text-${sectorColor}-600 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold hover:bg-white/90 transition-all shadow-md hover:shadow-lg flex items-center gap-1 active:scale-95`}>
-                                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" /></svg>
-                                                추가
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setHiddenSectors(prev => ({ ...prev, [sectorKey]: false }));
+                                                    addAsset(sectorKey);
+                                                }}
+                                                className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-50 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/50 text-slate-700 dark:text-slate-200 hover:text-blue-600 border border-slate-200 dark:border-slate-700 transition-all cursor-pointer"
+                                            >
+                                                + 추가
                                             </button>
                                         </div>
                                     </div>
 
                                     {/* Body */}
                                     {!hiddenSectors[sectorKey] && (
-                                        <div className="p-3 sm:p-6 bg-gray-50 dark:bg-gray-900/50">
-                                            {/* 한 행에 최대 2개만 배치하여 글자 잘림 방지 (모바일 1열, PC 2열) */}
-                                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
-                                                {assets[sectorKey]?.map((asset, idx) => {
+                                        <div className="p-3 sm:p-4 bg-slate-50/40 dark:bg-slate-950/30">
+                                            {/* 컴팩트 카드 3~4열 그리드 */}
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3">
+                                                {filteredEntries.map(({ asset, idx }) => {
                                                     const itemRec = calculation.rebalanceInfo?.itemRecs?.[asset.id] || 0;
                                                     const assetKey = asset.id || `${sectorKey}-${idx}`;
-                                                    const isEditing = !!expandedAssetDetails[assetKey];
 
                                                     // [추가] 타임라인(미래 분기점) 편집 중 원본 대비 변경점(Diff) 추출
                                                     const pureAsset = editingPhase ? (editingPhase.pureProjectedState?.[sectorKey] || []).find(a => a.id === asset.id) : null;
@@ -9188,14 +10232,12 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                                     return (
                                                         <div 
                                                             key={assetKey} 
-                                                            className={`rounded-2xl p-3.5 sm:p-5 transition-all duration-300 relative border flex flex-col justify-between ${
-                                                                isEditing 
-                                                                    ? 'bg-gradient-to-b from-indigo-50/90 via-white to-indigo-50/40 dark:from-slate-800 dark:via-slate-850 dark:to-indigo-950/30 border-indigo-400 dark:border-indigo-500 shadow-xl ring-2 ring-indigo-400/40 z-10' 
-                                                                    : hasPhaseDiff
-                                                                        ? 'bg-amber-50/30 dark:bg-amber-950/20 border-amber-400 dark:border-amber-500/80 ring-2 ring-amber-400/40 shadow-md'
-                                                                        : isTagFilterMatched
-                                                                            ? 'bg-indigo-50/30 dark:bg-indigo-950/25 border-indigo-400 dark:border-indigo-500 ring-2 ring-indigo-400/40 shadow-md'
-                                                                            : 'bg-white dark:bg-slate-800/90 border-slate-200/80 dark:border-slate-700/60 hover:border-indigo-300 dark:hover:border-indigo-500 hover:shadow-md'
+                                                            className={`rounded-xl p-3 sm:p-3.5 transition-all duration-200 relative border flex flex-col justify-between group/card ${
+                                                                hasPhaseDiff
+                                                                    ? 'bg-amber-50/30 dark:bg-amber-950/20 border-amber-400 dark:border-amber-500/80 ring-2 ring-amber-400/40 shadow-md'
+                                                                    : isTagFilterMatched
+                                                                        ? 'bg-indigo-50/30 dark:bg-indigo-950/25 border-indigo-400 dark:border-indigo-500 ring-2 ring-indigo-400/40 shadow-md'
+                                                                        : 'bg-white dark:bg-slate-800/90 border-slate-200/80 dark:border-slate-700/60 hover:border-blue-300 dark:hover:border-blue-500 hover:shadow-md'
                                                             } ${excludedAssetIds.includes(asset.id) ? 'opacity-70 bg-rose-50/20 dark:bg-rose-950/10 border-rose-200 dark:border-rose-900/40' : ''}`}
                                                         >
                                                             {/* [신규] 타임라인(미래 분기점) 편집 시 변경점(Diff) 배지 및 개별 초기화 바 */}
@@ -9203,7 +10245,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                                                 <div className="mb-3 px-2.5 py-2 rounded-xl bg-amber-100/80 dark:bg-amber-950/70 border border-amber-300/80 dark:border-amber-700/70 flex flex-wrap items-center justify-between gap-2">
                                                                     <div className="flex flex-wrap items-center gap-1.5 min-w-0 flex-1">
                                                                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-black shrink-0 shadow-2xs">
-                                                                            {isNewInPhase ? '✨ 신규' : '✏️ 변경됨'}
+                                                                            {isNewInPhase ? '신규' : '변경됨'}
                                                                         </span>
                                                                         {phaseDiffChips.map((chipText, cIdx) => (
                                                                             <span
@@ -9230,152 +10272,109 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                                                     )}
                                                                 </div>
                                                             )}
-                                                            {!isEditing ? (
-                                                                // [Front Side] 정돈되고 세련된 모던 핀테크 카드 뷰
-                                                                <div className="flex flex-col justify-between h-full space-y-3 sm:space-y-3.5">
-                                                                    {/* 1행: 아이콘 + 자산명 인라인 편집 + 우측 미니 액션 바 */}
-                                                                    <div className="flex items-center justify-between gap-2 sm:gap-3">
-                                                                        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => setIconPickerState({ sector: sectorKey, index: idx })}
-                                                                                className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0 cursor-pointer hover:scale-105 active:scale-95 transition-all shadow-2xs border border-slate-200/50 dark:border-slate-700/50"
-                                                                                style={{
-                                                                                    backgroundColor: darkMode ? (colorObj[600] ? colorObj[600] + '26' : '#4f46e526') : (colorObj[50] || '#eff6ff'),
-                                                                                    color: darkMode ? (colorObj.start || '#a5b4fc') : (colorObj[600] || '#4f46e5')
-                                                                                }}
-                                                                                title="아이콘 변경"
-                                                                            >
-                                                                                {asset.icon ? <span className="text-lg sm:text-xl leading-none select-none">{asset.icon}</span> : <span className="text-base">💳</span>}
-                                                                            </button>
+                                                            <div className="flex flex-col justify-between h-full space-y-2.5">
+                                                                {/* 1행: 계좌명 풀네임 + 우측 초미니 아이콘 액션 */}
+                                                                <div className="flex items-center justify-between gap-1.5">
+                                                                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                                                        <input 
+                                                                            type="text" 
+                                                                            value={asset.name} 
+                                                                            onChange={(e) => updateAsset(sectorKey, idx, 'name', e.target.value)}
+                                                                            className="w-full bg-transparent font-bold text-slate-800 dark:text-slate-100 text-[13px] border-b border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-blue-500 focus:outline-none py-0.5 transition-colors placeholder-slate-400 truncate"
+                                                                            placeholder={isLoan ? '대출 이름 입력' : '계좌 이름 입력'}
+                                                                        />
+                                                                    </div>
 
-                                                                            <div className="flex-1 min-w-0">
-                                                                                <input 
-                                                                                    type="text" 
-                                                                                    value={asset.name} 
-                                                                                    onChange={(e) => updateAsset(sectorKey, idx, 'name', e.target.value)}
-                                                                                    className="w-full bg-transparent font-extrabold text-slate-850 dark:text-slate-100 text-sm sm:text-base border-b border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-indigo-500 focus:outline-none px-1 py-0.5 transition-colors placeholder-slate-400 truncate"
-                                                                                    placeholder={isLoan ? '대출 이름 입력' : '계좌 이름 입력'}
-                                                                                />
-                                                                            </div>
-                                                                        </div>
-
-                                                                        {/* 우측 상단: 모바일 최적화 순서이동 + 종목연동 + 세부설정 버튼 */}
-                                                                        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-                                                                            {(assets[sectorKey]?.length || 0) > 1 && (
-                                                                                <div className="flex items-center bg-slate-100 dark:bg-slate-700/60 p-0.5 rounded-lg border border-slate-200/80 dark:border-slate-600">
-                                                                                    <button
-                                                                                        type="button"
-                                                                                        disabled={idx === 0}
-                                                                                        onClick={() => moveAsset(sectorKey, idx, 'up')}
-                                                                                        className="p-1 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 rounded disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
-                                                                                        title="위로 이동"
-                                                                                    >
-                                                                                        <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" /></svg>
-                                                                                    </button>
-                                                                                    <button
-                                                                                        type="button"
-                                                                                        disabled={idx === (assets[sectorKey]?.length || 0) - 1}
-                                                                                        onClick={() => moveAsset(sectorKey, idx, 'down')}
-                                                                                        className="p-1 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-300 rounded disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
-                                                                                        title="아래로 이동"
-                                                                                    >
-                                                                                        <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
-                                                                                    </button>
-                                                                                </div>
-                                                                            )}
-
-                                                                            {sectorKey !== 'loan' && (
+                                                                    <div className="flex items-center gap-0.5 shrink-0">
+                                                                        {(assets[sectorKey]?.length || 0) > 1 && (
+                                                                            <div className="hidden group-hover/card:flex items-center mr-0.5">
                                                                                 <button
                                                                                     type="button"
-                                                                                    onClick={() => setStockLinkState({ sectorKey, index: idx, asset })}
-                                                                                    className={`text-xs font-bold px-2 sm:px-2.5 py-1 rounded-xl border flex items-center gap-1 transition-all cursor-pointer active:scale-95 ${
-                                                                                        asset.linkedItems?.length > 0
-                                                                                            ? 'bg-indigo-50 border-indigo-200 text-indigo-600 dark:bg-indigo-950/60 dark:border-indigo-800 dark:text-indigo-400 shadow-2xs'
-                                                                                            : 'bg-slate-50 dark:bg-slate-700/70 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:text-indigo-600 hover:border-indigo-300'
-                                                                                    }`}
-                                                                                    title="실시간 주식/코인 종목 연동"
+                                                                                    disabled={idx === 0}
+                                                                                    onClick={() => moveAsset(sectorKey, idx, 'up')}
+                                                                                    className="p-0.5 text-slate-400 hover:text-blue-600 disabled:opacity-20 cursor-pointer"
+                                                                                    title="앞으로 이동"
                                                                                 >
-                                                                                    <span className="text-xs">🔗</span>
-                                                                                    <span className="hidden sm:inline">{asset.linkedItems?.length > 0 ? `${asset.linkedItems.length}개 연동` : '종목연동'}</span>
-                                                                                    {asset.linkedItems?.length > 0 && <span className="sm:hidden text-[10px] font-bold">{asset.linkedItems.length}</span>}
+                                                                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" /></svg>
                                                                                 </button>
-                                                                            )}
-
+                                                                                <button
+                                                                                    type="button"
+                                                                                    disabled={idx === (assets[sectorKey]?.length || 0) - 1}
+                                                                                    onClick={() => moveAsset(sectorKey, idx, 'down')}
+                                                                                    className="p-0.5 text-slate-400 hover:text-blue-600 disabled:opacity-20 cursor-pointer"
+                                                                                    title="뒤로 이동"
+                                                                                >
+                                                                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
+                                                                                </button>
+                                                                            </div>
+                                                                        )}
+                                                                        {sectorKey !== 'loan' && (
                                                                             <button
                                                                                 type="button"
-                                                                                onClick={() => setExpandedAssetDetails(prev => ({ ...prev, [assetKey]: true }))}
-                                                                                className="text-xs font-bold px-2 sm:px-2.5 py-1 rounded-xl bg-slate-50 dark:bg-slate-700/70 border border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300 hover:text-indigo-600 hover:border-indigo-300 flex items-center gap-1 transition-all cursor-pointer active:scale-95"
-                                                                                title="수익률, 세금, 비중제외 등 세부 설정 열기"
+                                                                                onClick={() => setStockLinkState({ sectorKey, index: idx, asset })}
+                                                                                className={`px-1.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-0.5 transition-colors cursor-pointer ${
+                                                                                    asset.linkedItems?.length > 0
+                                                                                        ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400'
+                                                                                        : 'text-slate-400 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-700'
+                                                                                }`}
+                                                                                title="실시간 주식/코인 종목 연동"
                                                                             >
-                                                                                <span>⚙️</span>
-                                                                                <span className="hidden sm:inline">세부설정</span>
+                                                                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
+                                                                                {asset.linkedItems?.length > 0 && <span className="text-[10px] font-mono">{asset.linkedItems.length}</span>}
                                                                             </button>
-                                                                        </div>
+                                                                        )}
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setEditingAssetModal({ sectorKey, idx })}
+                                                                            className="p-1 rounded-md text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                                                                            title="수익률·월납입·세금·삭제 등 세부 설정 모달 열기"
+                                                                        >
+                                                                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                                                                        </button>
+                                                                    </div>
+                                                                </div>
+
+                                                                    {/* 2행: 풀폭 단일 금액 입력 바 (₩ [금액] 만원) */}
+                                                                    <div className="relative">
+                                                                        <CalculatorInput 
+                                                                            value={asset.amount} 
+                                                                            readOnly={asset.linkedItems?.length > 0}
+                                                                            onChange={(e) => updateAsset(sectorKey, idx, 'amount', e.target.value)}
+                                                                            className={`w-full rounded-lg pl-7 pr-10 py-1.5 text-right font-black font-mono text-sm text-slate-900 dark:text-white border focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none transition-all tabular-nums ${
+                                                                                asset.linkedItems?.length > 0
+                                                                                    ? 'bg-blue-50/60 dark:bg-blue-950/40 border-blue-200/80 dark:border-blue-800 text-blue-900 dark:text-blue-200 cursor-not-allowed'
+                                                                                    : 'bg-slate-50/90 dark:bg-slate-800/80 border-slate-200/80 dark:border-slate-700 hover:border-slate-300'
+                                                                            }`}
+                                                                            displayMode={displayMode}
+                                                                            placeholder="0"
+                                                                        />
+                                                                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-semibold select-none">₩</span>
+                                                                        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 select-none">만원</span>
                                                                     </div>
 
-                                                                    {/* 2행: 현재 잔액 & [₩ 앞의 권장액] & 금액 입력 필드 */}
-                                                                    <div className="flex items-center justify-between gap-2 sm:gap-3 bg-slate-50/90 dark:bg-slate-900/70 px-3 sm:px-3.5 py-2 sm:py-2.5 rounded-2xl border border-slate-200/70 dark:border-slate-800">
-                                                                        {/* 좌측: 잔액 안내 라벨 */}
-                                                                        <span className="text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
-                                                                            {isLoan ? '대출 잔액' : '현재 잔액'}
-                                                                        </span>
-
-                                                                        {/* 우측: [₩ 앞의 권장액] + 잔액 입력 필드 */}
-                                                                        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                                                                            {!isLoan && (
-                                                                                <div className={`px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-xl text-[11px] sm:text-xs font-bold flex items-center gap-1 border transition-all ${
-                                                                                    itemRec > 0 
-                                                                                        ? 'bg-indigo-50 border-indigo-200 text-indigo-600 dark:bg-indigo-950/60 dark:border-indigo-800 dark:text-indigo-400 shadow-2xs' 
-                                                                                        : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-400 dark:text-slate-500'
-                                                                                }`}>
-                                                                                    <span className="text-[9px] sm:text-[10px] text-slate-400 dark:text-slate-500 font-medium select-none">권장</span>
-                                                                                    <span className="font-mono font-black">{itemRec > 0 ? (displayMode === 'percent' ? '***만' : `+${Math.round(itemRec).toLocaleString()}만`) : '0만'}</span>
-                                                                                </div>
-                                                                            )}
-
-                                                                            <div className="relative w-28 sm:w-40 shrink-0">
-                                                                                <CalculatorInput 
-                                                                                    value={asset.amount} 
-                                                                                    readOnly={asset.linkedItems?.length > 0}
-                                                                                    onChange={(e) => updateAsset(sectorKey, idx, 'amount', e.target.value)}
-                                                                                    className={`w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-5 sm:pl-6 pr-5 sm:pr-6 py-1 sm:py-1.5 text-right font-bold font-mono text-xs sm:text-base text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 outline-none transition-all tabular-nums shadow-2xs ${
-                                                                                        asset.linkedItems?.length > 0 ? 'bg-indigo-50/60 border-indigo-200 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-200 cursor-not-allowed' : ''
-                                                                                    }`}
-                                                                                    displayMode={displayMode}
-                                                                                    placeholder="0"
-                                                                                />
-                                                                                <span className="absolute left-2 sm:left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[10px] sm:text-xs font-semibold select-none">₩</span>
-                                                                                <span className="absolute right-2 sm:right-2.5 top-1/2 -translate-y-1/2 text-[10px] sm:text-[11px] font-bold text-slate-400 select-none">만</span>
-                                                                            </div>
-                                                                        </div>
-                                                                    </div>
-
-                                                                    {/* 3행: 핵심 금융 파라미터 요약 칩 (세련되고 가독성 높은 메타바) */}
-                                                                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                                                                        <div className="flex items-center gap-2 flex-wrap">
+                                                                    {/* 3행: 미니 메타 태그 (연 수익률/금리 · 월납입 · 권장액 · 꼬리표) */}
+                                                                    <div className="flex flex-wrap items-center justify-between gap-1 text-[10px]">
+                                                                        <div className="flex items-center gap-1 flex-wrap">
                                                                             {isLoan ? (
                                                                                 <>
-                                                                                    <span className="text-amber-600 dark:text-amber-400 font-bold">금리 {asset.rate || 0}%</span>
-                                                                                    <span className="text-slate-300 dark:text-slate-600">·</span>
-                                                                                    <span>월상환 {formatNumber(asset.monthlyContrib || 0, displayMode)}만</span>
+                                                                                    <span className="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 font-bold">금리 {asset.rate || 0}%</span>
+                                                                                    {Number(asset.monthlyContrib || 0) > 0 && (
+                                                                                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-semibold">월상환 {formatNumber(asset.monthlyContrib, displayMode)}만</span>
+                                                                                    )}
                                                                                     {asset.maturityMonth && (
-                                                                                        <>
-                                                                                            <span className="text-slate-300 dark:text-slate-600">·</span>
-                                                                                            <span>만기 {asset.maturityMonth}개월</span>
-                                                                                        </>
+                                                                                        <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 font-medium">{asset.maturityMonth}개월</span>
                                                                                     )}
                                                                                 </>
                                                                             ) : (
                                                                                 <>
-                                                                                    <span className="text-blue-600 dark:text-blue-400 font-bold">수익률 {asset.rate || 0}%</span>
-                                                                                    <span className="text-slate-300 dark:text-slate-600">·</span>
-                                                                                    <span>월납입 {formatNumber(asset.monthlyContrib || 0, displayMode)}만</span>
-                                                                                    {Number(asset.feeRate || 0) > 0 && (
-                                                                                        <>
-                                                                                            <span className="text-slate-300 dark:text-slate-600">·</span>
-                                                                                            <span>수수료 {asset.feeRate}%</span>
-                                                                                        </>
+                                                                                    <span className="px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold">연 {asset.rate || 0}%</span>
+                                                                                    {Number(asset.monthlyContrib || 0) > 0 && (
+                                                                                        <span className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-300 font-bold">월납 {formatNumber(asset.monthlyContrib, displayMode)}만</span>
+                                                                                    )}
+                                                                                    {itemRec > 0 && (
+                                                                                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-300 font-bold">
+                                                                                            권장 {displayMode === 'percent' ? '***' : `+${Math.round(itemRec).toLocaleString()}만`}
+                                                                                        </span>
                                                                                     )}
                                                                                 </>
                                                                             )}
@@ -9394,13 +10393,13 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                                                                     }`}
                                                                                     title="계좌 내 금액을 목적별로 쪼개어 꼬리표 붙이기"
                                                                                 >
-                                                                                    <span>🏷️</span>
-                                                                                    <span>{assetPurposeTags.length > 0 ? `꼬리표 ${assetPurposeTags.length}` : '+꼬리표'}</span>
+                                                                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" /></svg>
+                                                                                    <span>{assetPurposeTags.length > 0 ? `꼬리표 ${assetPurposeTags.length}` : '꼬리표'}</span>
                                                                                 </button>
                                                                             )}
                                                                             {excludedAssetIds.includes(asset.id) && (
                                                                                 <span className="text-[10px] font-bold text-rose-500 bg-rose-50 dark:bg-rose-950/60 px-2 py-0.5 rounded-md border border-rose-200/50">
-                                                                                    🚫 비중 제외됨
+                                                                                    비중 제외
                                                                                 </span>
                                                                             )}
                                                                         </div>
@@ -9424,7 +10423,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                                                                                 }`}
                                                                                                 title="클릭 시 동일 꼬리표 보유 계좌 필터링"
                                                                                             >
-                                                                                                <span>🏷️ {tag.label}</span>
+                                                                                                <span>{tag.label}</span>
                                                                                                 <strong className="font-mono font-black">{formatNumber(tag.amount, displayMode)}만</strong>
                                                                                                 {!isExporting && (
                                                                                                     <button
@@ -9449,7 +10448,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                                                                     )}
                                                                                     {assetUntaggedAmt < -0.01 && (
                                                                                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800">
-                                                                                            ⚠️ 잔액 대비 +{formatNumber(Math.abs(assetUntaggedAmt), displayMode)}만 초과
+                                                                                            잔액 대비 +{formatNumber(Math.abs(assetUntaggedAmt), displayMode)}만 초과
                                                                                         </span>
                                                                                     )}
                                                                                 </div>
@@ -9459,7 +10458,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                                                                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-indigo-200/80 dark:border-indigo-900/60 space-y-2">
                                                                                     <div className="flex items-center justify-between text-[11px]">
                                                                                         <span className="font-black text-slate-700 dark:text-slate-200">
-                                                                                            🏷️ 목적자금 꼬리표 분할 지정
+                                                                                            목적자금 꼬리표 분할 지정
                                                                                         </span>
                                                                                         <span className="text-[10px] font-bold text-slate-400">
                                                                                             미지정 잔액: <b className="font-mono text-indigo-600 dark:text-indigo-400">{formatNumber(Math.max(0, assetUntaggedAmt), displayMode)}만</b>
@@ -9561,255 +10560,19 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                                                             )}
                                                                         </div>
                                                                     )}
-                                                                </div>
-                                                            ) : (
-                                                                // [Back Side] 리밸런싱 카드 스타일 플립 설정 화면
-                                                                <div className="animate-flip h-full flex flex-col justify-between space-y-3" onClick={(e) => e.stopPropagation()}>
-                                                                    {/* 백사이드 헤더: 아이콘 + 이름 + 완료 버튼 */}
-                                                                    <div className="flex justify-between items-center pb-2 border-b border-indigo-100 dark:border-slate-700">
-                                                                        <div className="flex items-center gap-2 min-w-0">
-                                                                            <span className="text-base shrink-0">{asset.icon || '⚙️'}</span>
-                                                                            <h4 className="text-xs font-black text-indigo-950 dark:text-indigo-200 truncate">
-                                                                                {asset.name || '자산'} 세부 옵션
-                                                                            </h4>
-                                                                        </div>
-                                                                        <button 
-                                                                            type="button"
-                                                                            onClick={() => setExpandedAssetDetails(prev => ({ ...prev, [assetKey]: false }))}
-                                                                            className="text-xs font-black bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1 rounded-xl shadow-xs transition-all active:scale-95 flex items-center gap-1 cursor-pointer"
-                                                                        >
-                                                                            <span>✓</span> 완료
-                                                                        </button>
-                                                                    </div>
-
-                                                                    {/* 백사이드 입력 폼 */}
-                                                                    <div className="space-y-2.5">
-                                                                        {isLoan ? (
-                                                                            <>
-                                                                                <div className="grid grid-cols-2 gap-2">
-                                                                                    <div>
-                                                                                        <label className="text-[10px] font-bold text-slate-400 mb-0.5 block">이자율 (%)</label>
-                                                                                        <div className="relative">
-                                                                                            <input 
-                                                                                                type="number" step="0.1" 
-                                                                                                value={asset.rate} 
-                                                                                                onChange={(e) => updateAsset(sectorKey, idx, 'rate', e.target.value)} 
-                                                                                                className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs text-right font-mono font-bold" 
-                                                                                            />
-                                                                                            <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 text-[10px]">%</span>
-                                                                                        </div>
-                                                                                    </div>
-                                                                                    <div>
-                                                                                        <label className="text-[10px] font-bold text-slate-400 mb-0.5 block">월 상환액 (만원)</label>
-                                                                                        <CalculatorInput 
-                                                                                            value={asset.monthlyContrib} 
-                                                                                            onChange={(e) => updateAsset(sectorKey, idx, 'monthlyContrib', e.target.value)} 
-                                                                                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs text-right font-mono font-bold" 
-                                                                                            displayMode={displayMode} 
-                                                                                        />
-                                                                                    </div>
-                                                                                </div>
-                                                                                <div className="grid grid-cols-2 gap-2">
-                                                                                    <div>
-                                                                                        <div className="flex items-center justify-between mb-0.5">
-                                                                                            <label className="text-[10px] font-bold text-slate-400 block">만기 (개월)</label>
-                                                                                            {(() => {
-                                                                                                if (!asset.loanStartDate) return null;
-                                                                                                const [sY, sM] = asset.loanStartDate.split('-').map(Number);
-                                                                                                const [bY, bM] = (baseDate || getLocalToday()).slice(0, 7).split('-').map(Number);
-                                                                                                const elapsed = (bY - sY) * 12 + (bM - sM);
-                                                                                                const totalM = Number(asset.maturityMonth || 0);
-                                                                                                const remaining = Math.max(0, totalM - elapsed);
-                                                                                                if (elapsed > 0 && totalM > 0) {
-                                                                                                    return <span className="text-[9px] font-bold text-indigo-500 dark:text-indigo-400">잔여 {remaining}개월</span>;
-                                                                                                }
-                                                                                                return null;
-                                                                                            })()}
-                                                                                        </div>
-                                                                                        <input 
-                                                                                            type="number" 
-                                                                                            value={asset.maturityMonth ?? 12} 
-                                                                                            onChange={(e) => updateAsset(sectorKey, idx, 'maturityMonth', e.target.value)} 
-                                                                                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs text-right font-mono font-bold" 
-                                                                                        />
-                                                                                    </div>
-                                                                                    <div>
-                                                                                        <label className="text-[10px] font-bold text-slate-400 mb-0.5 block">대출 시작월</label>
-                                                                                        <input 
-                                                                                            type="month" 
-                                                                                            value={asset.loanStartDate ? asset.loanStartDate.slice(0, 7) : ''} 
-                                                                                            onChange={(e) => updateAsset(sectorKey, idx, 'loanStartDate', e.target.value)} 
-                                                                                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs" 
-                                                                                        />
-                                                                                    </div>
-                                                                                </div>
-                                                                                <div className="grid grid-cols-2 gap-2">
-                                                                                    <div>
-                                                                                        <label className="text-[10px] font-bold text-slate-400 mb-0.5 block">상환 방식</label>
-                                                                                        <select 
-                                                                                            value={asset.repaymentMethod || '원리금균등'} 
-                                                                                            onChange={(e) => updateAsset(sectorKey, idx, 'repaymentMethod', e.target.value)} 
-                                                                                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs"
-                                                                                        >
-                                                                                            <option value="원리금균등">원리금균등</option>
-                                                                                            <option value="원금균등">원금균등</option>
-                                                                                            <option value="만기일시">만기일시</option>
-                                                                                        </select>
-                                                                                    </div>
-                                                                                    <div>
-                                                                                        <label className="text-[10px] font-bold text-slate-400 mb-0.5 block">상환 계좌</label>
-                                                                                        <select 
-                                                                                            value={asset.repaymentAccount} 
-                                                                                            onChange={(e) => updateAsset(sectorKey, idx, 'repaymentAccount', e.target.value)} 
-                                                                                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs"
-                                                                                        >
-                                                                                            <option value="salary">월급(고정수입)</option>
-                                                                                            {accountOptions.filter(name => name !== asset.name).map((name, i) => (
-                                                                                                <option key={i} value={name}>{name}</option>
-                                                                                            ))}
-                                                                                        </select>
-                                                                                    </div>
-                                                                                </div>
-                                                                                <div>
-                                                                                    <label className="text-[10px] font-bold text-slate-400 mb-0.5 block">메모</label>
-                                                                                    <input 
-                                                                                        type="text" placeholder="메모" 
-                                                                                        value={asset.memo || ''} 
-                                                                                        onChange={(e) => updateAsset(sectorKey, idx, 'memo', e.target.value)} 
-                                                                                        className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs" 
-                                                                                    />
-                                                                                </div>
-                                                                            </>
-                                                                        ) : (
-                                                                            <>
-                                                                                <div className="grid grid-cols-2 gap-2">
-                                                                                    <div>
-                                                                                        <label className="text-[10px] font-bold text-slate-400 mb-0.5 block">연 수익률 (%)</label>
-                                                                                        <div className="relative">
-                                                                                            <input 
-                                                                                                type="number" step="0.1" 
-                                                                                                value={asset.rate} 
-                                                                                                onChange={(e) => updateAsset(sectorKey, idx, 'rate', e.target.value)} 
-                                                                                                className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs text-right font-mono font-bold" 
-                                                                                            />
-                                                                                            <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 text-[10px]">%</span>
-                                                                                        </div>
-                                                                                    </div>
-                                                                                    <div>
-                                                                                        <label className="text-[10px] font-bold text-slate-400 mb-0.5 block">월 납입액 (만원)</label>
-                                                                                        <CalculatorInput 
-                                                                                            value={asset.monthlyContrib} 
-                                                                                            onChange={(e) => updateAsset(sectorKey, idx, 'monthlyContrib', e.target.value)} 
-                                                                                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs text-right font-mono font-bold" 
-                                                                                            displayMode={displayMode} 
-                                                                                        />
-                                                                                    </div>
-                                                                                </div>
-                                                                                <div className="grid grid-cols-2 gap-2">
-                                                                                    <div>
-                                                                                        <label className="text-[10px] font-bold text-slate-400 mb-0.5 block">수수료/세금 (%)</label>
-                                                                                        <div className="relative">
-                                                                                            <input 
-                                                                                                type="number" step="0.01" 
-                                                                                                value={asset.feeRate ?? 0} 
-                                                                                                onChange={(e) => updateAsset(sectorKey, idx, 'feeRate', e.target.value)} 
-                                                                                                className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs text-right font-mono font-bold" 
-                                                                                            />
-                                                                                            <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 text-[10px]">%</span>
-                                                                                        </div>
-                                                                                    </div>
-                                                                                    <div>
-                                                                                        <label className="text-[10px] font-bold text-slate-400 mb-0.5 block">납입 출처</label>
-                                                                                        <select 
-                                                                                            value={asset.monthlyContributionFrom || window.MONTHLY_INCOME_SOURCE} 
-                                                                                            onChange={(e) => updateAsset(sectorKey, idx, 'monthlyContributionFrom', e.target.value)} 
-                                                                                            className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-xs"
-                                                                                        >
-                                                                                            <option value={window.MONTHLY_INCOME_SOURCE}>{window.MONTHLY_INCOME_SOURCE}</option>
-                                                                                            {accountOptions.filter(name => name !== asset.name).map((name, i) => (
-                                                                                                <option key={i} value={name}>{name}</option>
-                                                                                            ))}
-                                                                                        </select>
-                                                                                    </div>
-                                                                                </div>
-                                                                                <div>
-                                                                                    <label className="text-[10px] font-bold text-slate-400 mb-0.5 block">메모</label>
-                                                                                    <input 
-                                                                                        type="text" placeholder="메모 입력" 
-                                                                                        value={asset.memo || ''} 
-                                                                                        onChange={(e) => updateAsset(sectorKey, idx, 'memo', e.target.value)} 
-                                                                                        className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 text-xs" 
-                                                                                    />
-                                                                                </div>
-                                                                            </>
-                                                                        )}
-                                                                    </div>
-
-                                                                    {/* 백사이드 하단: 비중 제외 토글 + 종목 연동 + 삭제 */}
-                                                                    <div className="pt-2.5 border-t border-slate-100 dark:border-slate-700 flex items-center justify-between gap-2 flex-wrap">
-                                                                        <div className="flex items-center gap-2 flex-wrap">
-                                                                            {/* [요청 반영] 비중 제외/포함 토글 버튼 */}
-                                                                            {sectorKey !== 'loan' && asset.id && (
-                                                                                <button
-                                                                                    type="button"
-                                                                                    onClick={() => toggleAssetExclusion(asset.id, sectorKey)}
-                                                                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border flex items-center gap-1.5 active:scale-95 cursor-pointer shadow-2xs ${
-                                                                                        excludedAssetIds.includes(asset.id)
-                                                                                            ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-100'
-                                                                                            : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100'
-                                                                                    }`}
-                                                                                    title={excludedAssetIds.includes(asset.id) ? '비중 포함시키기' : '포트폴리오 비중에서 제외하기'}
-                                                                                >
-                                                                                    <span>{excludedAssetIds.includes(asset.id) ? '🚫' : '✓'}</span>
-                                                                                    <span>{excludedAssetIds.includes(asset.id) ? '비중 제외 상태 (클릭시 포함)' : '비중 포함 상태'}</span>
-                                                                                </button>
-                                                                            )}
-
-                                                                            {/* 종목 연동 버튼 */}
-                                                                            {sectorKey !== 'loan' && (
-                                                                                <button 
-                                                                                    type="button"
-                                                                                    onClick={() => setStockLinkState({ sectorKey, index: idx, asset })} 
-                                                                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95 ${
-                                                                                        asset.linkedItems?.length > 0 
-                                                                                            ? 'bg-indigo-50 border-indigo-200 text-indigo-600 dark:bg-indigo-950/40 dark:border-indigo-800 dark:text-indigo-400 font-bold' 
-                                                                                            : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300'
-                                                                                    }`}
-                                                                                >
-                                                                                    <span>🔗</span>
-                                                                                    <span>{asset.linkedItems?.length > 0 ? `${asset.linkedItems.length}개 연동` : '종목 연동'}</span>
-                                                                                </button>
-                                                                            )}
-                                                                        </div>
-
-                                                                        {/* 자산 삭제 버튼 */}
-                                                                        <button 
-                                                                            type="button"
-                                                                            onClick={() => removeAsset(sectorKey, idx)} 
-                                                                            className="px-2.5 py-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl transition-all cursor-pointer text-xs font-bold flex items-center gap-1 active:scale-95" 
-                                                                            title="이 자산 항목 삭제"
-                                                                        >
-                                                                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
-                                                                                <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                                            </svg>
-                                                                            <span>삭제</span>
-                                                                        </button>
-                                                                    </div>
-                                                                </div>
-                                                            )}
+                                                            </div>
                                                         </div>
                                                     );
                                                 })}
                                             </div>
 
-
                                             {(!assets[sectorKey] || assets[sectorKey].length === 0) && (
-                                                <div className="flex flex-col items-center justify-center py-12 text-gray-400 bg-white dark:bg-gray-800 rounded-xl border-2 border-dashed border-gray-200 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-indigo-500 hover:bg-indigo-50/30 dark:hover:bg-indigo-900/10 transition-all cursor-pointer group" onClick={() => addAsset(sectorKey)}>
-                                                    <div className={`w-16 h-16 rounded-full flex items-center justify-center mb-4 transition-transform group-hover:scale-110 bg-${sectorColor}-50 dark:bg-${sectorColor}-900/20 text-${sectorColor}-500`}>
-                                                        <span className="text-3xl">{sectorInfo[sectorKey].icon}</span>
+                                                <div className="flex flex-col items-center justify-center py-8 text-slate-400 bg-slate-50/50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 hover:border-blue-400 dark:hover:border-blue-500 hover:bg-blue-50/20 dark:hover:bg-blue-950/20 transition-all cursor-pointer group" onClick={() => addAsset(sectorKey)}>
+                                                    <div className="mb-2 transition-transform group-hover:scale-105">
+                                                        {renderMinimalSectorIcon(sectorKey, accentColor)}
                                                     </div>
-                                                    <p className="text-lg font-bold text-gray-600 dark:text-gray-300">항목이 비어있습니다</p>
-                                                    <p className="text-sm text-gray-400 mt-1">클릭하여 <span className={`text-${sectorColor}-500 font-bold`}>{sectorInfo[sectorKey].name}</span> 자산을 추가하세요</p>
+                                                    <p className="text-xs font-bold text-slate-600 dark:text-slate-300">등록된 항목이 없습니다</p>
+                                                    <p className="text-[11px] text-slate-400 mt-0.5">+ 클릭하여 {sectorInfo[sectorKey].name} 항목 추가</p>
                                                 </div>
                                             )}
                                         </div>
@@ -9818,6 +10581,320 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                             );
                     })}
                     </div>
+                    )}
+
+                    {/* 계좌 / 대출 세부 옵션 전용 중앙 모달 (가로 풀폭 팽창 방지) */}
+                    {editingAssetModal && (() => {
+                        const { sectorKey: mSectorKey, idx: mIdx } = editingAssetModal;
+                        const mAsset = assets?.[mSectorKey]?.[mIdx];
+                        if (!mAsset) return null;
+                        const mIsLoan = mSectorKey === 'loan';
+                        const mSectorColor = sectorInfo[mSectorKey]?.color || 'blue';
+                        const mThemeColors = window.tailwind?.config?.theme?.extend?.colors || {};
+                        const mColorObj = mThemeColors[mSectorColor] || {};
+                        const mAccentColor = mColorObj[500] || mColorObj.start || (mIsLoan ? '#ef4444' : '#3b82f6');
+                        const mItemRec = calculation.rebalanceInfo?.itemRecs?.[mAsset.id] || 0;
+
+                        return (
+                            <div
+                                className="fixed inset-0 z-[140] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+                                onClick={() => setEditingAssetModal(null)}
+                            >
+                                <div
+                                    className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 w-full max-w-lg overflow-hidden animate-in zoom-in-95 duration-150"
+                                    onClick={(e) => e.stopPropagation()}
+                                >
+                                    {/* 모달 헤더 */}
+                                    <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 bg-slate-50/60 dark:bg-slate-800/40">
+                                        <div className="flex items-center gap-2.5 min-w-0">
+                                            {renderMinimalSectorIcon(mSectorKey, mAccentColor)}
+                                            <div className="min-w-0">
+                                                <div className="text-[11px] font-bold text-slate-400">
+                                                    {sectorInfo[mSectorKey]?.name || mSectorKey} 세부 설정
+                                                </div>
+                                                <h4 className="text-sm font-black text-slate-900 dark:text-white truncate">
+                                                    {mAsset.name || (mIsLoan ? '대출 항목' : '계좌 항목')}
+                                                </h4>
+                                            </div>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setEditingAssetModal(null)}
+                                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+                                            title="닫기 (ESC)"
+                                        >
+                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+                                        </button>
+                                    </div>
+
+                                    {/* 모달 본문 */}
+                                    <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto custom-scrollbar">
+                                        {/* 기본 항목명 & 현재 잔액 */}
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                            <div>
+                                                <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">
+                                                    {mIsLoan ? '대출명' : '계좌/항목명'}
+                                                </label>
+                                                <input
+                                                    type="text"
+                                                    value={mAsset.name || ''}
+                                                    onChange={(e) => updateAsset(mSectorKey, mIdx, 'name', e.target.value)}
+                                                    placeholder={mIsLoan ? '대출 이름 입력' : '계좌 이름 입력'}
+                                                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 flex items-center justify-between">
+                                                    <span>{mIsLoan ? '대출 잔액 (만원)' : '현재 잔액 (만원)'}</span>
+                                                    {mAsset.linkedItems?.length > 0 && (
+                                                        <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400">종목 연동 자동합산</span>
+                                                    )}
+                                                </label>
+                                                <div className="relative">
+                                                    <CalculatorInput
+                                                        value={mAsset.amount}
+                                                        readOnly={mAsset.linkedItems?.length > 0}
+                                                        onChange={(e) => updateAsset(mSectorKey, mIdx, 'amount', e.target.value)}
+                                                        className={`w-full rounded-xl pl-7 pr-10 py-2 text-right font-black font-mono text-xs text-slate-900 dark:text-white border focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none tabular-nums ${
+                                                            mAsset.linkedItems?.length > 0
+                                                                ? 'bg-blue-50/60 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800 cursor-not-allowed'
+                                                                : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                                                        }`}
+                                                        displayMode={displayMode}
+                                                        placeholder="0"
+                                                    />
+                                                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-semibold select-none">₩</span>
+                                                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 select-none">만원</span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {mIsLoan ? (
+                                            <>
+                                                <div className="grid grid-cols-2 gap-3">
+                                                    <div>
+                                                        <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">연 이자율 (%)</label>
+                                                        <div className="relative">
+                                                            <input
+                                                                type="number"
+                                                                step="0.1"
+                                                                value={mAsset.rate}
+                                                                onChange={(e) => updateAsset(mSectorKey, mIdx, 'rate', e.target.value)}
+                                                                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-3 pr-7 py-2 text-xs text-right font-mono font-bold text-slate-900 dark:text-white focus:border-blue-500 outline-none"
+                                                            />
+                                                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] font-bold">%</span>
+                                                        </div>
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">월 상환액 (만원)</label>
+                                                        <div className="relative">
+                                                            <CalculatorInput
+                                                                value={mAsset.monthlyContrib}
+                                                                onChange={(e) => updateAsset(mSectorKey, mIdx, 'monthlyContrib', e.target.value)}
+                                                                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-3 pr-10 py-2 text-xs text-right font-mono font-bold text-slate-900 dark:text-white focus:border-blue-500 outline-none"
+                                                                displayMode={displayMode}
+                                                            />
+                                                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] font-bold">만원</span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div className="grid grid-cols-2 gap-3">
+                                                    <div>
+                                                        <div className="flex items-center justify-between mb-1">
+                                                            <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 block">만기 (개월)</label>
+                                                            {(() => {
+                                                                if (!mAsset.loanStartDate) return null;
+                                                                const [sY, sM] = mAsset.loanStartDate.split('-').map(Number);
+                                                                const [bY, bM] = (baseDate || getLocalToday()).slice(0, 7).split('-').map(Number);
+                                                                const elapsed = (bY - sY) * 12 + (bM - sM);
+                                                                const totalM = Number(mAsset.maturityMonth || 0);
+                                                                const remaining = Math.max(0, totalM - elapsed);
+                                                                if (elapsed > 0 && totalM > 0) {
+                                                                    return <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400">잔여 {remaining}개월</span>;
+                                                                }
+                                                                return null;
+                                                            })()}
+                                                        </div>
+                                                        <input
+                                                            type="number"
+                                                            value={mAsset.maturityMonth ?? 12}
+                                                            onChange={(e) => updateAsset(mSectorKey, mIdx, 'maturityMonth', e.target.value)}
+                                                            className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-right font-mono font-bold text-slate-900 dark:text-white focus:border-blue-500 outline-none"
+                                                        />
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">대출 시작월</label>
+                                                        <input
+                                                            type="month"
+                                                            value={mAsset.loanStartDate ? mAsset.loanStartDate.slice(0, 7) : ''}
+                                                            onChange={(e) => updateAsset(mSectorKey, mIdx, 'loanStartDate', e.target.value)}
+                                                            className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:border-blue-500 outline-none"
+                                                        />
+                                                    </div>
+                                                </div>
+                                                <div className="grid grid-cols-2 gap-3">
+                                                    <div>
+                                                        <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">상환 방식</label>
+                                                        <select
+                                                            value={mAsset.repaymentMethod || '원리금균등'}
+                                                            onChange={(e) => updateAsset(mSectorKey, mIdx, 'repaymentMethod', e.target.value)}
+                                                            className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:border-blue-500 outline-none"
+                                                        >
+                                                            <option value="원리금균등">원리금균등</option>
+                                                            <option value="원금균등">원금균등</option>
+                                                            <option value="만기일시">만기일시</option>
+                                                        </select>
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">상환 계좌</label>
+                                                        <select
+                                                            value={mAsset.repaymentAccount}
+                                                            onChange={(e) => updateAsset(mSectorKey, mIdx, 'repaymentAccount', e.target.value)}
+                                                            className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:border-blue-500 outline-none"
+                                                        >
+                                                            <option value="salary">월급(고정수입)</option>
+                                                            {accountOptions.filter(name => name !== mAsset.name).map((name, i) => (
+                                                                <option key={i} value={name}>{name}</option>
+                                                            ))}
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <div className="grid grid-cols-2 gap-3">
+                                                    <div>
+                                                        <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">연 수익률 (%)</label>
+                                                        <div className="relative">
+                                                            <input
+                                                                type="number"
+                                                                step="0.1"
+                                                                value={mAsset.rate}
+                                                                onChange={(e) => updateAsset(mSectorKey, mIdx, 'rate', e.target.value)}
+                                                                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-3 pr-7 py-2 text-xs text-right font-mono font-bold text-slate-900 dark:text-white focus:border-blue-500 outline-none"
+                                                            />
+                                                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] font-bold">%</span>
+                                                        </div>
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 flex items-center justify-between">
+                                                            <span>월 납입액 (만원)</span>
+                                                            {mItemRec > 0 && (
+                                                                <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                                                                    권장 +{Math.round(mItemRec).toLocaleString()}만
+                                                                </span>
+                                                            )}
+                                                        </label>
+                                                        <div className="relative">
+                                                            <CalculatorInput
+                                                                value={mAsset.monthlyContrib}
+                                                                onChange={(e) => updateAsset(mSectorKey, mIdx, 'monthlyContrib', e.target.value)}
+                                                                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-3 pr-10 py-2 text-xs text-right font-mono font-bold text-slate-900 dark:text-white focus:border-blue-500 outline-none"
+                                                                displayMode={displayMode}
+                                                            />
+                                                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] font-bold">만원</span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div className="grid grid-cols-2 gap-3">
+                                                    <div>
+                                                        <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">수수료 / 세금 (%)</label>
+                                                        <div className="relative">
+                                                            <input
+                                                                type="number"
+                                                                step="0.01"
+                                                                value={mAsset.feeRate ?? 0}
+                                                                onChange={(e) => updateAsset(mSectorKey, mIdx, 'feeRate', e.target.value)}
+                                                                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-3 pr-7 py-2 text-xs text-right font-mono font-bold text-slate-900 dark:text-white focus:border-blue-500 outline-none"
+                                                            />
+                                                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[11px] font-bold">%</span>
+                                                        </div>
+                                                    </div>
+                                                    <div>
+                                                        <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">납입 출처</label>
+                                                        <select
+                                                            value={mAsset.monthlyContributionFrom || window.MONTHLY_INCOME_SOURCE}
+                                                            onChange={(e) => updateAsset(mSectorKey, mIdx, 'monthlyContributionFrom', e.target.value)}
+                                                            className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:border-blue-500 outline-none"
+                                                        >
+                                                            <option value={window.MONTHLY_INCOME_SOURCE}>{window.MONTHLY_INCOME_SOURCE}</option>
+                                                            {accountOptions.filter(name => name !== mAsset.name).map((name, i) => (
+                                                                <option key={i} value={name}>{name}</option>
+                                                            ))}
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                            </>
+                                        )}
+
+                                        <div>
+                                            <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1 block">메모</label>
+                                            <input
+                                                type="text"
+                                                placeholder="만기일, 우대금리 조건, 투자 원칙 등 자유 메모"
+                                                value={mAsset.memo || ''}
+                                                onChange={(e) => updateAsset(mSectorKey, mIdx, 'memo', e.target.value)}
+                                                className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white focus:border-blue-500 outline-none"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* 모달 하단 액션 바 */}
+                                    <div className="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900 flex items-center justify-between gap-2 flex-wrap">
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                            {!mIsLoan && mAsset.id && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => toggleAssetExclusion(mAsset.id, mSectorKey)}
+                                                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors flex items-center gap-1 cursor-pointer ${
+                                                        excludedAssetIds.includes(mAsset.id)
+                                                            ? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400'
+                                                            : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100'
+                                                    }`}
+                                                >
+                                                    <span>{excludedAssetIds.includes(mAsset.id) ? '비중 제외 상태' : '비중 포함 상태'}</span>
+                                                </button>
+                                            )}
+                                            {!mIsLoan && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setStockLinkState({ sectorKey: mSectorKey, index: mIdx, asset: mAsset })}
+                                                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-colors flex items-center gap-1.5 cursor-pointer ${
+                                                        mAsset.linkedItems?.length > 0
+                                                            ? 'bg-blue-50 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400'
+                                                            : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-blue-600'
+                                                    }`}
+                                                >
+                                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" /></svg>
+                                                    <span>{mAsset.linkedItems?.length > 0 ? `종목 연동 (${mAsset.linkedItems.length})` : '종목 연동'}</span>
+                                                </button>
+                                            )}
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    if (removeAsset(mSectorKey, mIdx)) {
+                                                        setEditingAssetModal(null);
+                                                    }
+                                                }}
+                                                className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors flex items-center gap-1 cursor-pointer"
+                                            >
+                                                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                                <span>삭제</span>
+                                            </button>
+                                        </div>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => setEditingAssetModal(null)}
+                                            className="px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-blue-600 hover:opacity-90 text-white text-xs font-bold transition-opacity cursor-pointer"
+                                        >
+                                            완료
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        );
+                    })()}
                 </div>
             );
             };
@@ -9826,25 +10903,27 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                 const totalMonthly = monthlyExpenses.reduce((sum, e) => sum + Number(e.amount||0), 0);
                 const totalAnnual = totalMonthly * 12;
 
-                // 지출 항목명 기반 자동 스마트 이모지 매핑
-                const getExpenseIcon = (name = '') => {
+                // 지출 항목명 기반 미니멀 라인 아이콘 매핑
+                const getExpenseSvgIcon = (name = '') => {
                     const lower = (name || '').toLowerCase();
-                    if (lower.match(/월세|주거|아파트|전세|렌트|집세|원룸|오피스텔/)) return '🏠';
-                    if (lower.match(/통신|핸드폰|휴대폰|인터넷|요금제|스마트폰|알뜰폰/)) return '📱';
-                    if (lower.match(/관리비|공과금|전기|가스|수도|난방|도시가스|아파트관리/)) return '⚡';
-                    if (lower.match(/보험|실손|종신|암보험|자동차보험|건강보험|운전자보험/)) return '🛡️';
-                    if (lower.match(/교통|주유|기름|지하철|버스|하이패스|주차|차량|대중교통/)) return '🚗';
-                    if (lower.match(/넷플|유튜브|구독|ott|쿠팡|와우|네이버플러스|멜론|스포티파이|티빙|디즈니/)) return '🍿';
-                    if (lower.match(/식비|배달|마트|식사|점심|장보기|식료품/)) return '🍱';
-                    if (lower.match(/대출|이자|상환|카드|원리금/)) return '💳';
-                    if (lower.match(/학원|교육|등록금|강의|수업|레슨/)) return '📚';
-                    if (lower.match(/병원|약|의료|치과|건강/)) return '💊';
-                    if (lower.match(/헬스|피트니스|운동|pt|필라테스|요가/)) return '🏋️';
-                    if (lower.match(/적금|예금|청약|저축/)) return '💰';
-                    return '💸';
+                    if (lower.match(/월세|주거|아파트|전세|렌트|집세|원룸|오피스텔/)) {
+                        return <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />;
+                    }
+                    if (lower.match(/통신|핸드폰|휴대폰|인터넷|요금제|스마트폰|알뜰폰/)) {
+                        return <path strokeLinecap="round" strokeLinejoin="round" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" />;
+                    }
+                    if (lower.match(/관리비|공과금|전기|가스|수도|난방|도시가스|아파트관리/)) {
+                        return <path strokeLinecap="round" strokeLinejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />;
+                    }
+                    if (lower.match(/보험|실손|종신|암보험|자동차보험|건강보험|운전자보험/)) {
+                        return <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />;
+                    }
+                    if (lower.match(/교통|주유|기름|지하철|버스|하이패스|주차|차량|대중교통/)) {
+                        return <path strokeLinecap="round" strokeLinejoin="round" d="M8 17h8M5 11l1.5-4.5A2 2 0 018.4 5h7.2a2 2 0 011.9 1.5L19 11M4 11h16v5a1 1 0 01-1 1h-1a1 1 0 01-1-1v-1H7v1a1 1 0 01-1 1H5a1 1 0 01-1-1v-5z" />;
+                    }
+                    return <path strokeLinecap="round" strokeLinejoin="round" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />;
                 };
 
-                // 실수 방지 삭제 확인 핸들러
                 const confirmAndRemoveExpense = (index, name) => {
                     const label = name?.trim() ? `'${name}'` : '해당';
                     if (window.confirm(`${label} 고정 지출 항목을 정말 삭제하시겠습니까?`)) {
@@ -9855,186 +10934,399 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                     }
                 };
 
+                const isExpensesCollapsed = !!collapsedSections.expenses;
+
                 return (
-                    <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-lg border border-gray-100 dark:border-gray-700 overflow-hidden transition-all duration-300">
-                        {/* Header: 자산 상세 항목들 헤더와 높이/스타일 100% 동일 */}
-                        <div className="px-4 sm:px-6 py-3 sm:py-3.5 text-white flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-gradient-to-r from-rose-500 via-rose-600 to-pink-600 dark:from-rose-950 dark:via-rose-900 dark:to-pink-950">
-                            <div className="flex items-center gap-3 w-full sm:w-auto flex-1 min-w-0">
-                                <div className="w-10 h-10 bg-white/20 rounded-xl backdrop-blur-sm shadow-inner flex items-center justify-center shrink-0">
-                                    <span className="text-xl">💸</span>
-                                </div>
-                                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
-                                    {/* 섹터 이름 + 항목 개수 */}
-                                    <div className="flex items-center gap-2 shrink-0">
-                                        <h3 className="text-base sm:text-lg font-extrabold flex items-center gap-1.5 tracking-tight">
-                                            월 고정 지출
-                                        </h3>
-                                        <span className="text-xs font-semibold bg-white/20 px-2 py-0.5 rounded-full border border-white/15">
-                                            {monthlyExpenses.length}개
-                                        </span>
-                                    </div>
-
-                                    <span className="hidden sm:inline text-white/40 select-none">|</span>
-
-                                    {/* 총액 및 소득 대비 비중 */}
-                                    <div className="flex items-center gap-2 text-xs sm:text-sm text-white/95 font-semibold flex-wrap">
-                                        <span>총 {formatNumber(totalMonthly, displayMode)}만원 <span className="text-white/80 font-normal text-xs">(연 약 {formatNumber(totalAnnual, displayMode)}만원)</span></span>
-                                        {Number(monthlySalary || 0) > 0 && (
-                                            <span className="bg-white/25 backdrop-blur-xs px-2 py-0.5 rounded-lg text-xs font-bold border border-white/20 shadow-2xs whitespace-nowrap">
-                                                월 소득 대비 {((totalMonthly / monthlySalary) * 100).toFixed(1)}%
-                                            </span>
-                                        )}
-                                    </div>
-                                </div>
+                    <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xs border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+                        {/* Clean Fintech 헤더 (클릭 시 접기/펼치기) */}
+                        <div
+                            onClick={() => toggleSection('expenses')}
+                            className={`px-4 py-3 flex flex-wrap justify-between items-center gap-2 relative select-none cursor-pointer hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors ${!isExpensesCollapsed ? 'border-b border-slate-100 dark:border-slate-800' : ''}`}
+                        >
+                            <span className="absolute left-0 top-0 bottom-0 w-1 bg-rose-500" />
+                            <div className="flex items-center gap-2.5 flex-wrap min-w-0 pl-1">
+                                <svg className={`w-3.5 h-3.5 text-slate-400 transition-transform shrink-0 ${isExpensesCollapsed ? '-rotate-90' : ''}`} fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                                </svg>
+                                <span className="w-6 h-6 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-500 flex items-center justify-center shrink-0">
+                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+                                    </svg>
+                                </span>
+                                <h3 className="text-sm font-black text-slate-900 dark:text-white tracking-tight">
+                                    월 고정 지출
+                                </h3>
+                                <span className="text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 px-2 py-0.5 rounded-md">
+                                    {monthlyExpenses.length}건
+                                </span>
+                                {Number(monthlySalary || 0) > 0 && (
+                                    <span className="text-[10px] font-bold bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 px-2 py-0.5 rounded-md border border-rose-200/70 dark:border-rose-800/60">
+                                        월 소득 대비 {((totalMonthly / monthlySalary) * 100).toFixed(1)}%
+                                    </span>
+                                )}
                             </div>
-                            
-                            {/* 우측 추가 버튼 (자산 상세 헤더와 동일하게 '추가'로 명명) */}
-                            <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-                                <button 
+
+                            <div className="flex items-center gap-2.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                <div className="text-right flex items-baseline gap-1.5">
+                                    <span className="text-sm font-black text-rose-600 dark:text-rose-400 tabular-nums">
+                                        {formatNumber(totalMonthly, displayMode)}만원
+                                    </span>
+                                    <span className="hidden sm:inline text-[11px] font-mono text-slate-400">
+                                        (연 {formatNumber(totalAnnual, displayMode)}만)
+                                    </span>
+                                </div>
+                                <button
                                     type="button"
-                                    onClick={addExpense} 
-                                    className="bg-white text-rose-600 px-3.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold hover:bg-white/90 transition-all shadow-md hover:shadow-lg flex items-center gap-1 active:scale-95 cursor-pointer"
+                                    onClick={() => {
+                                        if (isExpensesCollapsed) toggleSection('expenses');
+                                        addExpense();
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-blue-400 text-slate-700 dark:text-slate-200 text-[11px] font-bold flex items-center gap-1 transition-all active:scale-95 cursor-pointer"
                                 >
-                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4" /></svg>
+                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" /></svg>
                                     추가
                                 </button>
                             </div>
                         </div>
 
-                        {/* Body: 자산 상세와 동일한 배경 및 여유로운 2열 그리드 레이아웃 */}
-                        <div className="p-4 sm:p-6 bg-gray-50 dark:bg-gray-900/50 space-y-4">
-                            {/* 자주 쓰는 항목 추천 칩 */}
-                            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-0.5 text-xs">
-                                <span className="text-xs font-bold text-slate-500 dark:text-slate-400 shrink-0 select-none">자주 쓰는 항목:</span>
+                        {/* 본문: 빠른 추천 프리셋 + 카드/표 */}
+                        {!isExpensesCollapsed && (
+                        <div className="p-3.5 sm:p-4 space-y-3.5">
+                            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 text-xs">
+                                <span className="text-[11px] font-bold text-slate-400 shrink-0 select-none mr-1">빠른 추가</span>
                                 {[
-                                    { name: '월세', icon: '🏠', defaultAmount: 50 },
-                                    { name: '관리비', icon: '⚡', defaultAmount: 15 },
-                                    { name: '통신비', icon: '📱', defaultAmount: 7 },
-                                    { name: '보험료', icon: '🛡️', defaultAmount: 10 },
-                                    { name: '교통/유류비', icon: '🚗', defaultAmount: 15 },
-                                    { name: '정기구독', icon: '🍿', defaultAmount: 2 }
+                                    { name: '월세', defaultAmount: 50 },
+                                    { name: '관리비', defaultAmount: 15 },
+                                    { name: '통신비', defaultAmount: 7 },
+                                    { name: '보험료', defaultAmount: 10 },
+                                    { name: '교통·유류비', defaultAmount: 15 },
+                                    { name: '정기구독', defaultAmount: 2 },
+                                    { name: '식비·생활비', defaultAmount: 50 }
                                 ].map((preset, i) => (
                                     <button
                                         key={i}
                                         type="button"
                                         onClick={() => setMonthlyExpenses(prev => [...prev, { name: preset.name, amount: preset.defaultAmount, day: 25 }])}
-                                        className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700/80 text-xs font-bold transition-all shrink-0 active:scale-95 flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                                        className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 text-slate-600 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 text-[11px] font-bold transition-all shrink-0 active:scale-95 cursor-pointer"
                                     >
-                                        <span>{preset.icon}</span>
-                                        <span>+{preset.name}</span>
+                                        + {preset.name}
                                     </button>
                                 ))}
                             </div>
 
-                            {/* [요청 반영] 두 열 구성 (PC 2열, 모바일 1열) & 충분한 여백 (p-4 sm:p-5) */}
-                            {monthlyExpenses.length > 0 && (
-                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                            {monthlyExpenses.length > 0 ? (
+                                assetViewMode === 'table' ? (
+                                    <div className="overflow-x-auto custom-scrollbar -mx-3.5 sm:-mx-4 border-t border-slate-100 dark:border-slate-800">
+                                        <table className="w-full min-w-[620px] table-fixed text-xs text-left border-collapse">
+                                            <colgroup>
+                                                <col className="w-auto" />
+                                                <col className="w-[136px]" />
+                                                <col className="w-[120px] hidden sm:table-column" />
+                                                <col className="w-[120px]" />
+                                                <col className="w-[116px]" />
+                                                <col className="w-[104px]" />
+                                            </colgroup>
+                                            <thead>
+                                                <tr className="border-b border-slate-200/80 dark:border-slate-800 text-[11px] text-slate-400 font-bold bg-slate-50/90 dark:bg-slate-900/95">
+                                                    <th className="py-2 px-4">지출 항목명</th>
+                                                    <th className="py-2 px-2.5 text-right">월 지출액 (만)</th>
+                                                    <th className="py-2 px-2.5 text-right hidden sm:table-cell">연 환산 (만)</th>
+                                                    <th className="py-2 px-2.5 text-right">지출 비중</th>
+                                                    <th className="py-2 px-2.5 text-right">결제일</th>
+                                                    <th className="py-2 px-3 text-right">관리</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                                                {monthlyExpenses.map((expense, index) => {
+                                                    const expAmt = Number(expense.amount || 0);
+                                                    const sharePct = totalMonthly > 0 ? (expAmt / totalMonthly) * 100 : 0;
+                                                    const expKey = `exp-${index}`;
+                                                    const isExpEditing = (field) => editingTableCell?.key === expKey && editingTableCell?.field === field;
+                                                    const startExpEdit = (field) => setEditingTableCell({ key: expKey, field });
+                                                    const stopExpEdit = () => setEditingTableCell(null);
+                                                    const expPencilSvg = (
+                                                        <svg className="w-3 h-3 text-rose-500 opacity-0 group-hover/cell:opacity-100 transition-opacity shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                                            <path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                                                        </svg>
+                                                    );
+
+                                                    return (
+                                                        <tr key={index} className="group/row hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition-colors">
+                                                            {/* 1. 지출 항목명 */}
+                                                            <td className="py-1.5 px-4">
+                                                                {isExpEditing('name') ? (
+                                                                    <input
+                                                                        type="text"
+                                                                        autoFocus
+                                                                        value={expense.name}
+                                                                        onChange={(e) => updateExpense(index, 'name', e.target.value)}
+                                                                        onBlur={stopExpEdit}
+                                                                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') stopExpEdit(); }}
+                                                                        placeholder="지출 항목명"
+                                                                        className="w-full px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-rose-500 ring-2 ring-rose-500/20 font-bold text-xs text-slate-900 dark:text-white outline-none"
+                                                                    />
+                                                                ) : (
+                                                                    <div
+                                                                        onClick={() => startExpEdit('name')}
+                                                                        className="group/cell flex items-center justify-between gap-2 px-1.5 py-1 -mx-1.5 rounded-lg hover:bg-rose-50/60 dark:hover:bg-rose-950/30 cursor-pointer transition-colors"
+                                                                        title="클릭하여 항목명 수정"
+                                                                    >
+                                                                        <div className="flex items-center gap-2 min-w-0">
+                                                                            <span className="w-5 h-5 rounded-md bg-rose-50 dark:bg-rose-950/40 text-rose-500 flex items-center justify-center shrink-0">
+                                                                                <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                                                                    {getExpenseSvgIcon(expense.name)}
+                                                                                </svg>
+                                                                            </span>
+                                                                            <span className="font-bold text-xs text-slate-800 dark:text-slate-100 truncate">
+                                                                                {expense.name || '지출 항목명 입력'}
+                                                                            </span>
+                                                                        </div>
+                                                                        {expPencilSvg}
+                                                                    </div>
+                                                                )}
+                                                            </td>
+
+                                                            {/* 2. 월 지출액 (만) */}
+                                                            <td className="py-1.5 px-2 text-right">
+                                                                {isExpEditing('amount') ? (
+                                                                    <CalculatorInput
+                                                                        autoFocus
+                                                                        value={expense.amount}
+                                                                        onChange={(e) => updateExpense(index, 'amount', e.target.value)}
+                                                                        onBlurComplete={stopExpEdit}
+                                                                        className="w-full text-right font-mono font-black px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-rose-500 ring-2 ring-rose-500/20 text-xs text-slate-900 dark:text-white tabular-nums outline-none"
+                                                                        displayMode={displayMode}
+                                                                        placeholder="0"
+                                                                    />
+                                                                ) : (
+                                                                    <div
+                                                                        onClick={() => startExpEdit('amount')}
+                                                                        className="group/cell flex items-center justify-between gap-1 px-2 py-1 rounded-lg hover:bg-rose-50/60 dark:hover:bg-rose-950/30 cursor-pointer transition-colors"
+                                                                        title="클릭하여 금액 수정 (사칙연산 가능)"
+                                                                    >
+                                                                        {expPencilSvg}
+                                                                        <span className="font-mono font-black text-xs text-slate-900 dark:text-white tabular-nums">
+                                                                            {formatNumber(expAmt, displayMode)}
+                                                                        </span>
+                                                                    </div>
+                                                                )}
+                                                            </td>
+
+                                                            {/* 3. 연 환산 (만) */}
+                                                            <td className="py-1.5 px-2.5 text-right font-mono text-[11px] font-bold text-slate-500 dark:text-slate-400 tabular-nums hidden sm:table-cell">
+                                                                {formatNumber(expAmt * 12, displayMode)}만
+                                                            </td>
+
+                                                            {/* 4. 지출 비중 + 미니 바 */}
+                                                            <td className="py-1.5 px-2.5 text-right">
+                                                                <div className="flex items-center justify-end gap-1.5">
+                                                                    <div className="w-8 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden shrink-0">
+                                                                        <div className="h-full rounded-full bg-rose-500/80" style={{ width: `${Math.min(100, sharePct)}%` }} />
+                                                                    </div>
+                                                                    <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums w-9 text-right">
+                                                                        {sharePct.toFixed(1)}%
+                                                                    </span>
+                                                                </div>
+                                                            </td>
+
+                                                            {/* 5. 결제일 */}
+                                                            <td className="py-1.5 px-2 text-right">
+                                                                {isExpEditing('day') ? (
+                                                                    <select
+                                                                        autoFocus
+                                                                        value={expense.day || 25}
+                                                                        onChange={(e) => { updateExpense(index, 'day', Number(e.target.value)); stopExpEdit(); }}
+                                                                        onBlur={stopExpEdit}
+                                                                        className="w-full bg-white dark:bg-slate-800 border border-rose-500 ring-2 ring-rose-500/20 rounded-lg px-1.5 py-1 text-[11px] font-bold text-slate-800 dark:text-white outline-none"
+                                                                    >
+                                                                        {Array.from({ length: 31 }, (_, i) => i + 1).map(day => (
+                                                                            <option key={day} value={day}>매월 {day}일</option>
+                                                                        ))}
+                                                                    </select>
+                                                                ) : (
+                                                                    <div
+                                                                        onClick={() => startExpEdit('day')}
+                                                                        className="group/cell flex items-center justify-between gap-1 px-1.5 py-1 rounded-lg hover:bg-rose-50/60 dark:hover:bg-rose-950/30 cursor-pointer transition-colors"
+                                                                        title="클릭하여 결제일 변경"
+                                                                    >
+                                                                        {expPencilSvg}
+                                                                        <span className="text-[11px] font-mono font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                                                                            매월 {expense.day || 25}일
+                                                                        </span>
+                                                                    </div>
+                                                                )}
+                                                            </td>
+
+                                                            {/* 6. 관리 (↑↓ 이동 + 삭제) */}
+                                                            <td className="py-1.5 px-3 text-right whitespace-nowrap">
+                                                                <div className="inline-flex items-center justify-end gap-0.5 flex-nowrap">
+                                                                    {monthlyExpenses.length > 1 && (
+                                                                        <>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => moveExpense(index, -1)}
+                                                                                disabled={index === 0}
+                                                                                className="p-1 rounded-md text-slate-400 opacity-0 group-hover/row:opacity-100 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-0 transition-all cursor-pointer"
+                                                                                title="위로 이동"
+                                                                            >
+                                                                                <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" /></svg>
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => moveExpense(index, 1)}
+                                                                                disabled={index === monthlyExpenses.length - 1}
+                                                                                className="p-1 rounded-md text-slate-400 opacity-0 group-hover/row:opacity-100 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-0 transition-all cursor-pointer"
+                                                                                title="아래로 이동"
+                                                                            >
+                                                                                <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
+                                                                            </button>
+                                                                        </>
+                                                                    )}
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => confirmAndRemoveExpense(index, expense.name)}
+                                                                        className="p-1 rounded-md text-slate-400 opacity-45 group-hover/row:opacity-100 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-all cursor-pointer"
+                                                                        title="항목 삭제"
+                                                                    >
+                                                                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                                                    </button>
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </tbody>
+                                            <tfoot>
+                                                <tr className="bg-slate-100/80 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-700 font-black text-slate-900 dark:text-white">
+                                                    <td className="py-2 px-4 text-xs">
+                                                        합계 <span className="text-[10px] font-semibold text-slate-400 ml-1">{monthlyExpenses.length}건</span>
+                                                    </td>
+                                                    <td className="py-2 px-2.5 text-right font-mono text-rose-600 dark:text-rose-400 tabular-nums">
+                                                        {formatNumber(totalMonthly, displayMode)}만
+                                                    </td>
+                                                    <td className="py-2 px-2.5 text-right font-mono text-slate-500 dark:text-slate-400 tabular-nums hidden sm:table-cell">
+                                                        연 {formatNumber(totalAnnual, displayMode)}만
+                                                    </td>
+                                                    <td className="py-2 px-2.5 text-right font-mono text-[11px] text-slate-500 tabular-nums">
+                                                        100.0%
+                                                    </td>
+                                                    <td className="py-2 px-2.5 text-right text-[10px] font-semibold text-slate-400" colSpan={2}>
+                                                        {Number(monthlySalary || 0) > 0 ? `월 소득의 ${((totalMonthly / monthlySalary) * 100).toFixed(1)}%` : ''}
+                                                    </td>
+                                                </tr>
+                                            </tfoot>
+                                        </table>
+                                    </div>
+                                ) : (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3">
                                     {monthlyExpenses.map((expense, index) => {
                                         const percentOfTotal = totalMonthly > 0 ? ((Number(expense.amount || 0) / totalMonthly) * 100).toFixed(1) : 0;
-                                        const icon = getExpenseIcon(expense.name);
                                         return (
-                                            <div 
-                                                key={index} 
-                                                className="bg-white dark:bg-slate-800/90 rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-700/70 shadow-xs hover:shadow-md hover:border-rose-300 dark:hover:border-rose-800 transition-all flex flex-col justify-between gap-3.5 group"
+                                            <div
+                                                key={index}
+                                                className="bg-white dark:bg-slate-800/90 rounded-xl p-3 sm:p-3.5 border border-slate-200/80 dark:border-slate-700/60 hover:border-rose-300 dark:hover:border-rose-700 hover:shadow-md transition-all flex flex-col justify-between space-y-2.5 group/exp"
                                             >
-                                                {/* 1행: 아이콘 + 항목명 + 순서이동 및 안전 삭제 */}
-                                                <div className="flex items-center justify-between gap-3">
-                                                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                                        <div className="w-10 h-10 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-100 dark:border-rose-900/60 flex items-center justify-center text-xl shrink-0 shadow-2xs">
-                                                            {icon}
-                                                        </div>
-                                                        <div className="flex-1 min-w-0">
-                                                            <input 
-                                                                type="text" 
-                                                                placeholder="지출 항목명 (예: 월세, 통신비)" 
-                                                                className="w-full bg-transparent font-extrabold text-slate-850 dark:text-slate-100 text-sm sm:text-base border-b border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-rose-500 focus:outline-none px-1 py-0.5 transition-colors placeholder-slate-400 truncate"
-                                                                value={expense.name} 
-                                                                onChange={(e) => updateExpense(index, 'name', e.target.value)} 
-                                                            />
-                                                        </div>
+                                                {/* 1행: 카테고리 라인 아이콘 + 항목명 + 이동/삭제 */}
+                                                <div className="flex items-center justify-between gap-1.5">
+                                                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                                                        <span className="w-6 h-6 rounded-lg bg-rose-50 dark:bg-rose-950/40 text-rose-500 flex items-center justify-center shrink-0">
+                                                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                                                {getExpenseSvgIcon(expense.name)}
+                                                            </svg>
+                                                        </span>
+                                                        <input
+                                                            type="text"
+                                                            placeholder="지출 항목명 입력"
+                                                            className="w-full bg-transparent font-bold text-slate-800 dark:text-slate-100 text-[13px] border-b border-transparent hover:border-slate-300 dark:hover:border-slate-600 focus:border-rose-500 focus:outline-none py-0.5 transition-colors placeholder-slate-400 truncate"
+                                                            value={expense.name}
+                                                            onChange={(e) => updateExpense(index, 'name', e.target.value)}
+                                                        />
                                                     </div>
 
-                                                    {/* 우측 액션: 순서 이동 그룹 + 별도 분리된 안전 삭제 버튼 */}
-                                                    <div className="flex items-center gap-1.5 shrink-0">
+                                                    <div className="flex items-center gap-0.5 shrink-0">
                                                         {monthlyExpenses.length > 1 && (
-                                                            <div className="flex items-center bg-slate-100 dark:bg-slate-700/60 p-0.5 rounded-lg border border-slate-200/80 dark:border-slate-600">
-                                                                <button 
+                                                            <div className="hidden group-hover/exp:flex items-center mr-0.5">
+                                                                <button
                                                                     type="button"
-                                                                    onClick={() => moveExpense(index, -1)} 
-                                                                    disabled={index === 0} 
-                                                                    className="p-1 hover:bg-white dark:hover:bg-slate-600 rounded text-slate-500 dark:text-slate-300 disabled:opacity-20 cursor-pointer transition-colors"
-                                                                    title="위로 이동"
+                                                                    onClick={() => moveExpense(index, -1)}
+                                                                    disabled={index === 0}
+                                                                    className="p-0.5 text-slate-400 hover:text-slate-700 disabled:opacity-20 cursor-pointer"
+                                                                    title="앞으로 이동"
                                                                 >
-                                                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" /></svg>
+                                                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 15l7-7 7 7" /></svg>
                                                                 </button>
-                                                                <button 
+                                                                <button
                                                                     type="button"
-                                                                    onClick={() => moveExpense(index, 1)} 
-                                                                    disabled={index === monthlyExpenses.length - 1} 
-                                                                    className="p-1 hover:bg-white dark:hover:bg-slate-600 rounded text-slate-500 dark:text-slate-300 disabled:opacity-20 cursor-pointer transition-colors"
-                                                                    title="아래로 이동"
+                                                                    onClick={() => moveExpense(index, 1)}
+                                                                    disabled={index === monthlyExpenses.length - 1}
+                                                                    className="p-0.5 text-slate-400 hover:text-slate-700 disabled:opacity-20 cursor-pointer"
+                                                                    title="뒤로 이동"
                                                                 >
-                                                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
+                                                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" /></svg>
                                                                 </button>
                                                             </div>
                                                         )}
-
-                                                        {/* 삭제 버튼: 명확한 라벨과 확인 창을 거치는 안전한 삭제 */}
-                                                        <button 
+                                                        <button
                                                             type="button"
-                                                            onClick={() => confirmAndRemoveExpense(index, expense.name)} 
-                                                            className="p-1.5 sm:px-2.5 sm:py-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-xl transition-all cursor-pointer text-xs font-bold flex items-center gap-1 active:scale-95 border border-transparent hover:border-rose-200 dark:hover:border-rose-900/60" 
-                                                            title="이 지출 항목 삭제 (확인 후 삭제)"
+                                                            onClick={() => confirmAndRemoveExpense(index, expense.name)}
+                                                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-md transition-colors cursor-pointer"
+                                                            title="삭제"
                                                         >
-                                                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
-                                                                <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                            </svg>
-                                                            <span className="hidden sm:inline text-[11px]">삭제</span>
+                                                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                                                         </button>
                                                     </div>
                                                 </div>
 
-                                                {/* 2행: 결제일 & 비중 + 금액 입력란 */}
-                                                <div className="flex items-center justify-between gap-2 sm:gap-3 bg-slate-50/90 dark:bg-slate-900/70 px-3 py-2 sm:px-3.5 sm:py-2.5 rounded-2xl border border-slate-200/70 dark:border-slate-800">
-                                                    {/* 좌측: 결제일 라벨 & 셀렉트 & 비중 태그 (줄바꿈 방지) */}
-                                                    <div className="flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 font-bold whitespace-nowrap shrink-0">
-                                                        <span className="shrink-0">매월</span>
-                                                        <select 
-                                                            className="bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold px-1.5 py-1 rounded-xl text-xs border border-slate-200 dark:border-slate-700 cursor-pointer focus:ring-2 focus:ring-rose-500/40 focus:border-rose-500 transition-all shadow-2xs shrink-0"
+                                                {/* 2행: 풀폭 금액 입력 바 */}
+                                                <div className="relative">
+                                                    <CalculatorInput
+                                                        value={expense.amount}
+                                                        onChange={(e) => updateExpense(index, 'amount', e.target.value)}
+                                                        className="w-full rounded-lg pl-7 pr-10 py-1.5 text-right font-black font-mono text-sm text-slate-900 dark:text-white bg-slate-50/90 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 hover:border-slate-300 focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 outline-none transition-all tabular-nums"
+                                                        displayMode={displayMode}
+                                                        placeholder="0"
+                                                    />
+                                                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs font-semibold select-none">₩</span>
+                                                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400 select-none">만원</span>
+                                                </div>
+
+                                                {/* 3행: 결제일 선택 + 지출 비중 뱃지 */}
+                                                <div className="flex items-center justify-between gap-1 text-[10px]">
+                                                    <div className="flex items-center gap-1 text-slate-500 dark:text-slate-400 font-bold">
+                                                        <span>매월</span>
+                                                        <select
+                                                            className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700 cursor-pointer focus:outline-none"
                                                             value={expense.day || 25}
                                                             onChange={(e) => updateExpense(index, 'day', Number(e.target.value))}
                                                         >
-                                                            {Array.from({length: 31}, (_, i) => i + 1).map(day => (
+                                                            {Array.from({ length: 31 }, (_, i) => i + 1).map(day => (
                                                                 <option key={day} value={day}>{day}일</option>
                                                             ))}
                                                         </select>
-                                                        <span className="shrink-0">결제</span>
-                                                        {totalMonthly > 0 && Number(expense.amount || 0) > 0 && (
-                                                            <span className="text-[10px] sm:text-[11px] font-black text-rose-500 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/60 border border-rose-200/80 dark:border-rose-800/80 px-1.5 sm:px-2 py-0.5 rounded-lg shadow-2xs shrink-0">
-                                                                {percentOfTotal}%
-                                                            </span>
-                                                        )}
+                                                        <span>결제</span>
                                                     </div>
-
-                                                    {/* 우측: 금액 입력 필드 */}
-                                                    <div className="relative w-28 sm:w-36 shrink-0">
-                                                        <CalculatorInput 
-                                                            value={expense.amount} 
-                                                            onChange={(e) => updateExpense(index, 'amount', e.target.value)}
-                                                            className="w-full bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-5 sm:pl-6 pr-6 sm:pr-7 py-1 sm:py-1.5 text-right font-bold font-mono text-xs sm:text-base text-slate-850 dark:text-slate-100 focus:ring-2 focus:ring-rose-500/40 focus:border-rose-500 outline-none transition-all tabular-nums shadow-2xs"
-                                                            displayMode={displayMode}
-                                                            placeholder="0"
-                                                        />
-                                                        <span className="absolute left-2 sm:left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-[10px] sm:text-xs font-semibold select-none">₩</span>
-                                                        <span className="absolute right-2 sm:right-2.5 top-1/2 -translate-y-1/2 text-[10px] sm:text-[11px] font-bold text-slate-400 select-none">만</span>
-                                                    </div>
+                                                    {totalMonthly > 0 && Number(expense.amount || 0) > 0 && (
+                                                        <span className="px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 font-mono font-bold">
+                                                            비중 {percentOfTotal}%
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </div>
                                         );
                                     })}
                                 </div>
+                                )
+                            ) : (
+                                <div
+                                    onClick={addExpense}
+                                    className="flex flex-col items-center justify-center py-8 text-slate-400 bg-slate-50/50 dark:bg-slate-800/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-700 hover:border-rose-400 transition-all cursor-pointer"
+                                >
+                                    <p className="text-xs font-bold text-slate-600 dark:text-slate-300">등록된 고정 지출이 없습니다</p>
+                                    <p className="text-[11px] text-slate-400 mt-0.5">+ 클릭하여 고정 지출 항목 추가하기</p>
+                                </div>
                             )}
                         </div>
+                        )}
                     </div>
                 );
             };
@@ -10047,77 +11339,119 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                     a.startDate > b.startDate ? 1 : (a.startDate < b.startDate ? -1 : 0)
                 );
 
+                const isTimelineCollapsed = !!collapsedSections.timeline;
+
                 return (
-                    <div className="space-y-8">
-                        {/* 페이즈 관리 섹션 - 리뉴얼 */}
-                        <div className="space-y-6">
-                            <div className="bg-gradient-to-r from-indigo-500 to-purple-600 dark:from-indigo-900 dark:to-purple-900 rounded-2xl shadow-lg p-6 text-white flex flex-col sm:flex-row justify-between items-center gap-4">
-                                <div>
-                                    <h3 className="text-lg font-bold flex items-center gap-2">
-                                        <span className="text-2xl">⏳</span> 타임라인 분기점 설계
+                    <div className="space-y-4">
+                        {/* 타임라인 분기점 설계 (Clean Fintech 카드 규격 + 접기 지원) */}
+                        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xs border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+                            <div
+                                onClick={() => toggleSection('timeline')}
+                                className={`px-4 py-3 flex flex-wrap justify-between items-center gap-2 relative select-none cursor-pointer hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors ${!isTimelineCollapsed ? 'border-b border-slate-100 dark:border-slate-800' : ''}`}
+                            >
+                                <span className="absolute left-0 top-0 bottom-0 w-1 bg-indigo-500" />
+                                <div className="flex items-center gap-2.5 flex-wrap min-w-0 pl-1">
+                                    <svg className={`w-3.5 h-3.5 text-slate-400 transition-transform shrink-0 ${isTimelineCollapsed ? '-rotate-90' : ''}`} fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                                    </svg>
+                                    <span className="w-6 h-6 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                        </svg>
+                                    </span>
+                                    <h3 className="text-sm font-black text-slate-900 dark:text-white tracking-tight">
+                                        타임라인 분기점 설계
                                     </h3>
-                                    <p className="text-white/80 text-sm mt-1">미래의 특정 시점부터 변경될 자산/수입/지출 계획을 설계하세요.</p>
+                                    <span className="text-[11px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 px-2 py-0.5 rounded-md">
+                                        {phases.length}개 설정됨
+                                    </span>
+                                    <span className="hidden sm:inline text-xs text-slate-400 dark:text-slate-500">
+                                        미래 특정 시점부터 달라지는 수입·지출·자산 운용 계획 설정
+                                    </span>
                                 </div>
-                                <div className="text-right">
-                                    <div className="text-3xl font-bold">{phases.length}개</div>
-                                    <div className="text-white/80 text-sm">미래 분기점 설정됨</div>
-                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (isTimelineCollapsed) toggleSection('timeline');
+                                        addPhase();
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 text-slate-700 dark:text-slate-200 text-[11px] font-bold flex items-center gap-1 transition-all active:scale-95 cursor-pointer shrink-0"
+                                >
+                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" /></svg>
+                                    새 분기 추가
+                                </button>
                             </div>
 
-                            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden">
-                                <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center bg-gray-50 dark:bg-gray-800/50">
-                                    <span className="text-sm font-bold text-gray-500 dark:text-gray-400">분기 목록</span>
-                                    <button onClick={addPhase} className="text-sm font-bold text-indigo-500 hover:text-indigo-600 flex items-center gap-1 px-3 py-1.5 rounded-lg hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition-colors">
-                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" /></svg>
-                                        새 분기 추가
-                                    </button>
-                                </div>
-                                <div className="p-4">
-                                    <div className="flex flex-col gap-3 relative">
-                                        {/* 현재 상태 */}
-                                        <div className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-700/30 rounded-xl border border-gray-200 dark:border-gray-600">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-lg">0</div>
-                                                <div>
-                                                    <div className="font-bold text-gray-900 dark:text-white">기본 계획 (현재 상태)</div>
-                                                    <div className="text-xs text-gray-500 mt-0.5">현재 ~ {sortedPhases.length > 0 ? `${sortedPhases[0].startDate} 직전` : '계속'}</div>
+                            {!isTimelineCollapsed && (
+                            <div className="p-3.5 sm:p-4">
+                                <div className="flex flex-col gap-2.5 relative">
+                                    {/* 기본 계획 */}
+                                    <div className="flex items-center justify-between px-3.5 py-3 bg-slate-50/80 dark:bg-slate-800/50 rounded-xl border border-slate-200/80 dark:border-slate-700/70">
+                                        <div className="flex items-center gap-3">
+                                            <div className="w-6 h-6 rounded-md bg-blue-600 text-white flex items-center justify-center font-mono font-black text-xs shrink-0">0</div>
+                                            <div>
+                                                <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">기본 계획 (현재 상태)</div>
+                                                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                                    현재 ~ {sortedPhases.length > 0 ? `${sortedPhases[0].startDate} 직전` : '계속 유지'}
                                                 </div>
                                             </div>
                                         </div>
+                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 border border-blue-200/70 dark:border-blue-800/60">
+                                            적용 중
+                                        </span>
+                                    </div>
 
-                                        {sortedPhases.map((phase, i) => {
-                                            const originalIndex = phases.findIndex(p => p.startDate === phase.startDate);
-                                            const nextPhase = sortedPhases[i+1];
-                                            const displayLabel = phase.startDate;
-                                            const nextDisplayLabel = nextPhase ? nextPhase.startDate : null;
-                                            return (
-                                                <div key={i} className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 bg-white dark:bg-gray-800 rounded-xl border border-indigo-100 dark:border-indigo-900/50 shadow-sm relative group gap-4">
-                                                    <div className="absolute -top-3 left-6 w-0.5 h-3 bg-gray-200 dark:bg-gray-600 hidden sm:block"></div>
-                                                    <div className="flex items-center gap-3 w-full sm:w-auto">
-                                                        <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center font-bold flex-shrink-0">{i+1}</div>
-                                                        <div className="flex-1 w-full">
-                                                            <input 
-                                                                type="text" 
-                                                                value={phase.name || ''} 
-                                                                onChange={(e) => updatePhaseName(originalIndex, e.target.value)}
-                                                                placeholder={`분기점 (${displayLabel})`}
-                                                                className="w-full bg-transparent border-b border-transparent focus:border-indigo-500 text-gray-900 dark:text-white font-bold focus:outline-none transition-colors placeholder-gray-400"
-                                                            />
-                                                            <div className="text-xs text-gray-500 mt-1">적용: {displayLabel} ~ {nextDisplayLabel ? `${nextDisplayLabel} 직전` : '계속'}</div>
+                                    {sortedPhases.map((phase, i) => {
+                                        const originalIndex = phases.findIndex(p => p.startDate === phase.startDate);
+                                        const nextPhase = sortedPhases[i+1];
+                                        const displayLabel = phase.startDate;
+                                        const nextDisplayLabel = nextPhase ? nextPhase.startDate : null;
+                                        return (
+                                            <div key={i} className="flex flex-col sm:flex-row items-start sm:items-center justify-between px-3.5 py-3 bg-white dark:bg-slate-800/90 rounded-xl border border-slate-200/90 dark:border-slate-700 hover:border-indigo-300 dark:hover:border-indigo-600 transition-colors relative group gap-3">
+                                                <div className="flex items-center gap-3 w-full sm:w-auto flex-1 min-w-0">
+                                                    <div className="w-6 h-6 rounded-md bg-indigo-50 dark:bg-indigo-950/70 text-indigo-600 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800 font-mono font-black text-xs flex items-center justify-center shrink-0">
+                                                        {i + 1}
+                                                    </div>
+                                                    <div className="flex-1 min-w-0">
+                                                        <input 
+                                                            type="text" 
+                                                            value={phase.name || ''} 
+                                                            onChange={(e) => updatePhaseName(originalIndex, e.target.value)}
+                                                            placeholder={`분기점 (${displayLabel})`}
+                                                            className="w-full bg-transparent border-b border-transparent hover:border-slate-300 focus:border-indigo-500 text-slate-900 dark:text-white text-xs sm:text-sm font-bold focus:outline-none transition-colors placeholder-slate-400 truncate"
+                                                        />
+                                                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
+                                                            적용 구간: {displayLabel} ~ {nextDisplayLabel ? `${nextDisplayLabel} 직전` : '계속'}
                                                         </div>
                                                     </div>
-                                                    <div className="flex items-center gap-2 w-full sm:w-auto justify-end mt-2 sm:mt-0">
-                                                        <button onClick={() => startEditingPhase(originalIndex)} disabled={editingPhase !== null} className="flex-1 sm:flex-none px-3 py-2 bg-indigo-50 text-indigo-600 hover:bg-indigo-100 rounded-lg text-xs font-bold transition-colors disabled:opacity-50">상세 편집</button>
-                                                        <button onClick={() => removePhase(originalIndex)} disabled={editingPhase !== null} className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors disabled:opacity-50" title="삭제">
-                                                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                                                        </button>
-                                                    </div>
                                                 </div>
-                                            );
-                                        })}
-                                    </div>
+                                                <div className="flex items-center gap-1.5 w-full sm:w-auto justify-end">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => startEditingPhase(originalIndex)}
+                                                        disabled={editingPhase !== null}
+                                                        className="flex-1 sm:flex-none px-3 py-1.5 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 rounded-lg text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
+                                                    >
+                                                        상세 편집
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => removePhase(originalIndex)}
+                                                        disabled={editingPhase !== null}
+                                                        className="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors disabled:opacity-50 cursor-pointer"
+                                                        title="삭제"
+                                                    >
+                                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                             </div>
+                            )}
                         </div>
 
                         <EventSection 
@@ -10133,6 +11467,9 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                             formatNumber={formatNumber}
                             moveFn={moveIncomeEvent}
                             displayMode={displayMode}
+                            viewMode={assetViewMode}
+                            isCollapsed={!!collapsedSections.incomeEvents}
+                            onToggleCollapse={() => toggleSection('incomeEvents')}
                         />
                         <EventSection 
                             title="지출 이벤트" 
@@ -10147,6 +11484,9 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                             formatNumber={formatNumber}
                             moveFn={moveExpenseEvent}
                             displayMode={displayMode}
+                            viewMode={assetViewMode}
+                            isCollapsed={!!collapsedSections.expenseEvents}
+                            onToggleCollapse={() => toggleSection('expenseEvents')}
                         />
                     </div>
                 );
@@ -10246,21 +11586,21 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                 <div className="space-y-4">
                     {!isExporting && (
                         <div className="flex flex-wrap items-center gap-2 mb-4">
-                            <div className="flex flex-wrap gap-1 bg-gray-100 dark:bg-gray-800 p-1 rounded-lg">
-                                <button onClick={() => setAnalysisMode('growth-modern')} className={`px-3 py-1.5 text-xs sm:text-sm font-bold rounded-md transition-all flex items-center gap-1.5 ${analysisMode === 'growth-modern' ? 'bg-white dark:bg-gray-700 text-indigo-600 dark:text-indigo-400 shadow-sm ring-1 ring-indigo-500/20' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'}`}>
-                                    <span>📊</span> 자산 증감 분석
+                            <div className="flex flex-wrap gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700">
+                                <button onClick={() => setAnalysisMode('growth-modern')} className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${analysisMode === 'growth-modern' ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}`}>
+                                    자산 증감 · 시나리오 비교
                                 </button>
-                                <button onClick={() => setAnalysisMode('income')} className={`px-3 py-1.5 text-xs sm:text-sm font-bold rounded-md transition-all flex items-center gap-1.5 ${analysisMode === 'income' ? 'bg-white dark:bg-gray-700 text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'}`}>
-                                    <span>💰</span> 자본 소득 분석
+                                <button onClick={() => setAnalysisMode('income')} className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${analysisMode === 'income' ? 'bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-2xs' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}`}>
+                                    자본 소득 분석
                                 </button>
                             </div>
                         </div>
                     )}
 
-                    {/* [자산 증감 분석] 모던 핀테크 프로 테이블 */}
+                    {/* [통합 자산 증감 · 시나리오 비교] 기본: 현재→N개월 뒤, 시나리오 선택 시 현재 vs 시나리오 또는 A vs B */}
                     {(analysisMode === 'growth-modern' || isExporting) && (
                         <div className={isExporting ? "mb-10" : ""}>
-                            {isExporting && <h4 className="text-lg font-bold mb-4 flex items-center gap-2"><span className="text-xl">📊</span> 자산 증감 분석</h4>}
+                            {isExporting && <h4 className="text-lg font-bold mb-4 flex items-center gap-2">자산 증감 · 시나리오 비교</h4>}
                             <AssetGrowthModernView 
                                 sectorInfo={sectorInfo}
                                 currentSectorTotals={currentSectorTotals}
@@ -10274,6 +11614,27 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                 formatPercent={formatPercent}
                                 displayMode={displayMode}
                                 appData={appData}
+                                projectionMonths={projectionMonths}
+                                scenarios={scenarios}
+                                calculateMonthlyProjection={calculateMonthlyProjection}
+                                onSaveScenario={saveScenario}
+                                scenarioManagerSlot={
+                                    <SavedScenariosCarousel 
+                                        scenarios={scenarios} 
+                                        onLoad={loadScenario} 
+                                        onDelete={deleteScenario} 
+                                        onExport={(scenario) => setScenarioToExport(scenario)}
+                                        referenceScenarios={referenceScenarios}
+                                        onToggleReference={toggleReference}
+                                        onUpdateReferenceColor={updateReferenceColor}
+                                        isPro={isPro}
+                                        onOpenProModal={() => setIsProModalOpen(true)}
+                                        onSaveCurrent={saveScenario}
+                                        onRename={renameScenario}
+                                        calculateMonthlyProjection={calculateMonthlyProjection}
+                                        formatNumber={formatNumber}
+                                    />
+                                }
                             />
                         </div>
                     )}
@@ -10285,53 +11646,60 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                         <div className="mb-6">
                             <div className="space-y-4">
                                 <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-                                    {/* 메인 총액 카드: 크기 축소 및 장식 제거 */}
-                                    <div className="xl:col-span-4 bg-white dark:bg-slate-800 p-5 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 relative">
-                                        <div className="relative">
-                                            <h4 className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider mb-2">예상 월 자본 소득 (세후)</h4>
+                                    {/* 메인 총액 카드 (Clean Fintech 4px 액센트 바) */}
+                                    <div className="xl:col-span-4 bg-white dark:bg-slate-900 p-5 rounded-2xl shadow-2xs border border-slate-200/80 dark:border-slate-800 relative overflow-hidden">
+                                        <span className="absolute left-0 top-0 bottom-0 w-1 bg-emerald-500" />
+                                        <div className="relative pl-1.5">
+                                            <h4 className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 tracking-wider mb-2">예상 월 자본 소득 (세후)</h4>
                                             <div className="flex items-baseline gap-1 mb-4">
-                                                <span className={`text-3xl font-black tracking-tight ${totalCapitalNetIncome >= 0 ? 'text-slate-900 dark:text-white' : 'text-rose-600'}`}>
+                                                <span className={`text-3xl font-black font-mono tabular-nums tracking-tight ${totalCapitalNetIncome >= 0 ? 'text-slate-900 dark:text-white' : 'text-rose-600'}`}>
                                                     {totalCapitalNetIncome > 0 ? '+' : ''}{formatNumber(totalCapitalNetIncome, displayMode, 1)}
                                                     <span className="text-sm ml-1.5 opacity-60 font-bold" title="세후 가중평균 연 수익률">({formatNumber(weightedAnnualYield, displayMode, 2)}%)</span>
                                                 </span>
-                                                <span className="text-lg font-bold text-slate-400">만원</span>
+                                                <span className="text-base font-bold text-slate-400">만원</span>
                                             </div>
-                                            <div className="flex justify-between items-center text-[11px] font-bold bg-gray-50 dark:bg-slate-900/50 rounded-lg p-3 border border-gray-100 dark:border-gray-700">
+                                            <div className="flex justify-between items-center text-[11px] font-bold bg-slate-50 dark:bg-slate-800/60 rounded-xl p-3 border border-slate-200/70 dark:border-slate-700/60">
                                                 <div className="flex flex-col">
-                                                    <span className="text-slate-500 mb-0.5">세전 수익</span>
-                                                    <span className="text-slate-700 dark:text-slate-200">{formatNumber(totalCapitalGrossIncome, displayMode, 0)}만</span>
+                                                    <span className="text-slate-400 mb-0.5">세전 수익</span>
+                                                    <span className="text-slate-800 dark:text-slate-200 font-mono tabular-nums">{formatNumber(totalCapitalGrossIncome, displayMode, 0)}만</span>
                                                 </div>
                                                 <div className="w-px h-5 bg-slate-200 dark:bg-slate-700"></div>
                                                 <div className="flex flex-col text-right">
-                                                    <span className="text-slate-500 mb-0.5">세금 및 비용</span>
-                                                    <span className="text-rose-400">-{formatNumber(totalCapitalTax, displayMode, 0)}만</span>
+                                                    <span className="text-slate-400 mb-0.5">세금 및 비용</span>
+                                                    <span className="text-rose-500 font-mono tabular-nums">-{formatNumber(totalCapitalTax, displayMode, 0)}만</span>
                                                 </div>
                                             </div>
                                         </div>
                                     </div>
                                     
-                                    {/* 상세 지표 카드: 패딩 및 아이콘 크기 축소 */}
-                                    <div className="xl:col-span-8 grid grid-cols-2 md:grid-cols-4 gap-4">
-                                        <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm flex flex-col justify-between hover:border-indigo-400 transition-all">
-                                            <div className="w-8 h-8 bg-indigo-50 dark:bg-indigo-900/30 rounded-lg flex items-center justify-center text-lg mb-2">😴</div>
+                                    {/* 상세 지표 카드 (밤티 이모지 제거 → 모노크롬 SVG 아이콘) */}
+                                    <div className="xl:col-span-8 grid grid-cols-2 md:grid-cols-4 gap-3.5">
+                                        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-indigo-300 dark:hover:border-indigo-700 transition-all">
+                                            <div className="w-8 h-8 bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 rounded-xl flex items-center justify-center mb-2">
+                                                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" /></svg>
+                                            </div>
                                             <div>
                                                 <div className="text-[10px] font-bold text-slate-400 mb-0.5">수면 중 소득 (7h)</div>
-                                                <div className={`text-lg font-black ${sleepIncome >= 0 ? 'text-indigo-600 dark:text-indigo-400' : 'text-rose-500'}`}>{displayMode === 'percent' ? '***원' : `${Math.round(sleepIncome).toLocaleString()}원`}</div>
+                                                <div className={`text-lg font-black font-mono tabular-nums ${sleepIncome >= 0 ? 'text-indigo-600 dark:text-indigo-400' : 'text-rose-500'}`}>{displayMode === 'percent' ? '***원' : `${Math.round(sleepIncome).toLocaleString()}원`}</div>
                                             </div>
                                         </div>
-                                        <div className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm flex flex-col justify-between hover:border-blue-400 transition-all">
-                                            <div className="w-8 h-8 bg-blue-50 dark:bg-blue-900/30 rounded-lg flex items-center justify-center text-lg mb-2">💼</div>
+                                        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-blue-300 dark:hover:border-blue-700 transition-all">
+                                            <div className="w-8 h-8 bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 rounded-xl flex items-center justify-center mb-2">
+                                                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                                            </div>
                                             <div>
                                                 <div className="text-[10px] font-bold text-slate-400 mb-0.5">내 자산의 시급</div>
-                                                <div className={`text-lg font-black ${hourlyIncome >= 0 ? 'text-blue-600 dark:text-blue-400' : 'text-rose-500'}`}>{displayMode === 'percent' ? '***원' : `${Math.round(hourlyIncome).toLocaleString()}원`}</div>
+                                                <div className={`text-lg font-black font-mono tabular-nums ${hourlyIncome >= 0 ? 'text-blue-600 dark:text-blue-400' : 'text-rose-500'}`}>{displayMode === 'percent' ? '***원' : `${Math.round(hourlyIncome).toLocaleString()}원`}</div>
                                             </div>
                                         </div>
                                         {funItems.map((item, idx) => (
-                                            <div key={idx} className="bg-white dark:bg-slate-800 p-4 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm flex flex-col justify-between hover:border-amber-400 transition-all">
-                                                <div className={`w-8 h-8 bg-${item.color}-50 dark:bg-${item.color}-900/30 rounded-lg flex items-center justify-center text-lg mb-2`}>{item.icon}</div>
+                                            <div key={idx} className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between hover:border-amber-300 dark:hover:border-amber-700 transition-all">
+                                                <div className="w-8 h-8 bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 rounded-xl flex items-center justify-center mb-2">
+                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" /></svg>
+                                                </div>
                                                 <div>
                                                     <div className="text-[10px] font-bold text-slate-400 mb-0.5">{item.name} 획득 시간</div>
-                                                    <div className="text-lg font-black text-slate-800 dark:text-slate-100">
+                                                    <div className="text-lg font-black font-mono tabular-nums text-slate-800 dark:text-slate-100">
                                                         {perSecondIncome > 0 ? formatDuration(item.price / perSecondIncome) : '-'}
                                                     </div>
                                                 </div>
@@ -10340,23 +11708,23 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                     </div>
                                 </div>
 
-                                {/* 시간당 소득 시각화: 흐름을 보여주는 가로형 리스트 */}
-                                <div className="bg-slate-50 dark:bg-slate-900/40 p-2 rounded-2xl flex flex-wrap md:flex-nowrap gap-2">
+                                {/* 시간당 소득 시각화: Clean Fintech 모노크롬 스트립 */}
+                                <div className="bg-slate-100/70 dark:bg-slate-800/40 p-2 rounded-2xl flex flex-wrap md:flex-nowrap gap-2">
                                     {(() => {
                                         const absMonthlyWon = Math.abs(totalCapitalNetIncome * 10000);
                                         const timeMetrics = [
-                                            { label: '하루', val: absMonthlyWon / 30, icon: '📅' },
-                                            { label: '시간당', val: absMonthlyWon / 30 / 24, icon: '⏰' },
-                                            { label: '분당', val: absMonthlyWon / 30 / 24 / 60, icon: '🕒' },
-                                            { label: '초당', val: absMonthlyWon / 30 / 24 / 3600, icon: '⚡' }
+                                            { label: '하루', val: absMonthlyWon / 30, dot: 'bg-blue-500' },
+                                            { label: '시간당', val: absMonthlyWon / 30 / 24, dot: 'bg-indigo-500' },
+                                            { label: '분당', val: absMonthlyWon / 30 / 24 / 60, dot: 'bg-emerald-500' },
+                                            { label: '초당', val: absMonthlyWon / 30 / 24 / 3600, dot: 'bg-amber-500' }
                                         ];
                                         return timeMetrics.map(m => (
-                                            <div key={m.label} className="flex-1 min-w-[120px] bg-white dark:bg-slate-800 py-3 px-4 rounded-xl shadow-sm border border-slate-100 dark:border-slate-700 flex justify-between items-center">
+                                            <div key={m.label} className="flex-1 min-w-[120px] bg-white dark:bg-slate-900 py-3 px-4 rounded-xl shadow-2xs border border-slate-200/70 dark:border-slate-800 flex justify-between items-center">
                                                 <div className="flex items-center gap-2">
-                                                    <span className="text-xs">{m.icon}</span>
+                                                    <span className={`w-1.5 h-1.5 rounded-full ${m.dot}`} />
                                                     <span className="text-[11px] font-bold text-slate-500">{m.label}</span>
                                                 </div>
-                                                <span className="text-sm font-black text-slate-800 dark:text-slate-200 tabular-nums">{displayMode === 'percent' ? '***원' : `${m.val.toLocaleString(undefined, {maximumFractionDigits: m.label === '초당' ? 2 : 0})}원`}</span>
+                                                <span className="text-sm font-black font-mono text-slate-800 dark:text-slate-200 tabular-nums">{displayMode === 'percent' ? '***원' : `${m.val.toLocaleString(undefined, {maximumFractionDigits: m.label === '초당' ? 2 : 0})}원`}</span>
                                             </div>
                                         ));
                                     })()}
@@ -10364,11 +11732,14 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                             </div>
                         </div>
 
-                        {/* 아이디어 1: 경제적 자유(FI) 2채널 자급자족 및 목표 자본소득 분석 */}
-                        <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl border border-slate-100 dark:border-slate-700 shadow-sm space-y-4">
-                            <div className="flex justify-between items-center border-b dark:border-slate-700 pb-3">
-                                <h4 className="text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-                                    <span>🎯</span> 자본 소득 분석 지표 (자급자족율 & 목표 달성도)
+                        {/* 경제적 자유(FI) 2채널 자급자족 및 목표 자본소득 분석 */}
+                        <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4">
+                            <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-3">
+                                <h4 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                                    <span className="w-6 h-6 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                                    </span>
+                                    자본 소득 분석 지표 (자급자족율 & 목표 달성도)
                                 </h4>
                                 <span className="text-[11px] font-bold text-slate-400">실시간 순자본 소득 기준</span>
                             </div>
@@ -10432,10 +11803,10 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                                         setTempFiTarget(String(targetCapitalIncome));
                                                         setIsEditingFiTarget(true);
                                                     }}
-                                                    className="p-0.5 text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                                                    className="p-1 rounded-md text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors cursor-pointer"
                                                     title="목표 월 자본소득 수정"
                                                 >
-                                                    ✏️
+                                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
                                                 </button>
                                             </div>
                                         ) : (
@@ -10463,17 +11834,17 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                                             setIsEditingFiTarget(false);
                                                         }
                                                     }}
-                                                    className="p-0.5 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 rounded transition-colors font-bold text-[10px]"
+                                                    className="p-1 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-md transition-colors cursor-pointer"
                                                     title="저장"
                                                 >
-                                                    ✔️
+                                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>
                                                 </button>
                                                 <button 
                                                     onClick={() => setIsEditingFiTarget(false)}
-                                                    className="p-0.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded transition-colors font-bold text-[10px]"
+                                                    className="p-1 text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-md transition-colors cursor-pointer"
                                                     title="취소"
                                                 >
-                                                    ❌
+                                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
                                                 </button>
                                             </div>
                                         )}
@@ -10482,75 +11853,115 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                             </div>
                         </div>
 
-                        {/* 자본 소득 상세 테이블 */}
-                        {/* 모바일 가로 스크롤 안내 힌트 */}
-                        <div className="sm:hidden flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-3 py-1.5 font-medium bg-slate-100/80 dark:bg-slate-800/60 rounded-xl border border-slate-200/70 dark:border-slate-700/60 mb-2">
-                            <span className="flex items-center gap-1.5">
-                                <span>↔️</span>
-                                <span>좌우로 밀어서 <b>수익률, 월 수익, 세후 순수익</b> 등 전체 지표를 확인하세요</span>
-                            </span>
+                        {/* 자본 소득 상세 테이블 (Clean Fintech 통일 규격) */}
+                        <div className="sm:hidden flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-3 py-1.5 font-medium bg-slate-100/80 dark:bg-slate-800/60 rounded-xl border border-slate-200/70 dark:border-slate-700/60 mt-4 mb-2">
+                            <span>좌우로 밀어서 수익률 · 월 수익 · 세후 순수익을 확인하세요</span>
                         </div>
 
-                        <div className="overflow-x-auto no-scrollbar rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs">
-                            <table className="w-full text-xs sm:text-sm dark:text-gray-300 min-w-[700px] sm:min-w-[900px] border-separate border-spacing-0">
-                                <thead className="bg-gray-50 dark:bg-gray-800 sticky top-0 z-20">
-                                    <tr>
-                                        <th className="py-2.5 sm:py-4 px-3 sm:px-4 text-left font-black text-slate-400 uppercase tracking-widest text-[10px] border-b dark:border-gray-700 whitespace-nowrap">섹터 / 항목</th>
-                                        <th className="py-2.5 sm:py-4 px-3 sm:px-4 text-right font-black text-slate-400 uppercase tracking-widest text-[10px] border-b dark:border-gray-700 whitespace-nowrap">현재 잔액</th>
-                                        <th className="py-2.5 sm:py-4 px-3 sm:px-4 text-right font-black text-slate-400 uppercase tracking-widest text-[10px] border-b dark:border-gray-700 whitespace-nowrap">수익률</th>
-                                        <th className="py-2.5 sm:py-4 px-3 sm:px-4 text-right font-black text-slate-400 uppercase tracking-widest text-[10px] border-b dark:border-gray-700 whitespace-nowrap">월 수익 (세전)</th>
-                                        <th className="py-2.5 sm:py-4 px-3 sm:px-4 text-right font-black text-slate-400 uppercase tracking-widest text-[10px] border-b dark:border-gray-700 whitespace-nowrap">비용 (세금/수수료)</th>
-                                        <th className="py-2.5 sm:py-4 px-3 sm:px-4 text-right font-black text-slate-400 uppercase tracking-widest text-[10px] border-b dark:border-gray-700 whitespace-nowrap">월 순수익 (세후)</th>
+                        <div className="mt-4 overflow-x-auto no-scrollbar rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xs">
+                            <table className="w-full text-xs sm:text-sm dark:text-slate-200 min-w-[700px] sm:min-w-[880px] border-collapse">
+                                <thead>
+                                    <tr className="border-b border-slate-200/80 dark:border-slate-800 bg-slate-50/85 dark:bg-slate-800/60 text-[10px] sm:text-[11px] font-black text-slate-400 dark:text-slate-500 tracking-wider">
+                                        <th className="py-3 px-4 text-left w-[30%]">섹터 / 항목</th>
+                                        <th className="py-3 px-4 text-right">현재 잔액</th>
+                                        <th className="py-3 px-4 text-right">연 수익률</th>
+                                        <th className="py-3 px-4 text-right">월 수익 (세전)</th>
+                                        <th className="py-3 px-4 text-right">세금 · 수수료</th>
+                                        <th className="py-3 px-4 text-right">월 순수익 (세후)</th>
                                     </tr>
                                 </thead>
-                                <tbody>
+                                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
                                     {Object.keys(sectorInfo).map(sectorKey => {
                                         const items = capitalIncomeData[sectorKey];
                                         if (!items || items.length === 0) return null;
                                         
+                                        const accentColor = sectorInfo[sectorKey].color || '#64748b';
+                                        const sectorBalance = items.reduce((s, i) => s + Number(i.amount || 0), 0);
                                         const sectorGross = items.reduce((s, i) => s + i.monthlyGross, 0);
                                         const sectorFee = items.reduce((s, i) => s + i.monthlyFee, 0);
                                         const sectorNet = items.reduce((s, i) => s + i.monthlyNet, 0);
+                                        const sectorWeightedYield = sectorBalance > 0 ? (sectorNet / sectorBalance) * 12 * 100 : 0;
 
                                         return (
                                             <React.Fragment key={sectorKey}>
-                                                <tr className={`${sectorInfo[sectorKey].bgClass} font-black text-gray-800 dark:text-gray-100`}>
-                                                    <td className="py-2.5 sm:py-4 px-3 sm:px-4 border-b dark:border-gray-700 whitespace-nowrap">{sectorInfo[sectorKey].icon} {sectorInfo[sectorKey].name} 합계</td>
-                                                    <td className="py-2.5 sm:py-4 px-3 sm:px-4 text-right border-b dark:border-gray-700 tabular-nums whitespace-nowrap">{formatNumber(items.reduce((s,i)=>s+(i.amount||0),0), displayMode)}</td>
-                                                    <td className="py-2.5 sm:py-4 px-3 sm:px-4 text-right border-b dark:border-gray-700 whitespace-nowrap">-</td>
-                                                    <td className={`py-2.5 sm:py-4 px-3 sm:px-4 text-right border-b dark:border-gray-700 tabular-nums whitespace-nowrap ${sectorGross >= 0 ? 'text-blue-600' : 'text-red-600'}`}>{formatNumber(sectorGross, displayMode, 0)}</td>
-                                                    <td className="py-2.5 sm:py-4 px-3 sm:px-4 text-right border-b dark:border-gray-700 tabular-nums text-red-500 whitespace-nowrap">-{formatNumber(sectorFee, displayMode, 0)}</td>
-                                                    <td className={`py-2.5 sm:py-4 px-3 sm:px-4 text-right border-b dark:border-gray-700 tabular-nums whitespace-nowrap ${sectorNet >= 0 ? 'text-emerald-600 font-black' : 'text-red-600'}`}>{formatNumber(sectorNet, displayMode, 0)}</td>
+                                                <tr
+                                                    className="bg-slate-50/90 dark:bg-slate-800/65 border-t border-slate-200/80 dark:border-slate-700/80"
+                                                    style={{ boxShadow: `inset 4px 0 0 0 ${accentColor}` }}
+                                                >
+                                                    <td className="py-3 pl-4 pr-3">
+                                                        <div className="flex items-center gap-2.5">
+                                                            {renderMinimalSectorIcon(sectorKey, accentColor)}
+                                                            <span className="font-black text-slate-900 dark:text-slate-100 text-xs sm:text-sm">
+                                                                {sectorInfo[sectorKey].name}
+                                                            </span>
+                                                            <span className="text-[10px] font-bold text-slate-500 px-1.5 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700">
+                                                                {items.length}
+                                                            </span>
+                                                        </div>
+                                                    </td>
+                                                    <td className="py-3 px-4 text-right font-mono font-bold text-slate-700 dark:text-slate-200 tabular-nums whitespace-nowrap">
+                                                        {formatNumber(sectorBalance, displayMode)}만
+                                                    </td>
+                                                    <td className="py-3 px-4 text-right font-mono text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                                                        {sectorWeightedYield.toFixed(1)}%
+                                                    </td>
+                                                    <td className={`py-3 px-4 text-right font-mono font-bold tabular-nums whitespace-nowrap ${sectorGross >= 0 ? 'text-slate-800 dark:text-slate-200' : 'text-rose-500'}`}>
+                                                        {formatNumber(sectorGross, displayMode, 1)}만
+                                                    </td>
+                                                    <td className="py-3 px-4 text-right font-mono font-bold text-rose-500 tabular-nums whitespace-nowrap">
+                                                        {sectorFee > 0 ? `-${formatNumber(sectorFee, displayMode, 1)}만` : '-'}
+                                                    </td>
+                                                    <td className={`py-3 px-4 text-right font-mono font-black tabular-nums whitespace-nowrap ${sectorNet >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                                                        {sectorNet > 0 ? '+' : ''}{formatNumber(sectorNet, displayMode, 1)}만
+                                                    </td>
                                                 </tr>
-                                                {items.map((asset, idx) => (
-                                                    <tr key={`${sectorKey}-${idx}`} className="border-b dark:border-gray-700/30 bg-white dark:bg-gray-900 hover:bg-gray-50 dark:hover:bg-gray-800/80 transition-colors">
-                                                        <td className="py-2 sm:py-3 px-3 sm:px-4 pl-6 sm:pl-12 text-[12px] sm:text-[13px] text-gray-500 dark:text-gray-400 italic whitespace-nowrap">
-                                                            <span className="opacity-20 mr-2">└</span>{asset.name}
-                                                        </td>
-                                                        <td className="py-2 sm:py-3 px-3 sm:px-4 text-right text-[12px] tabular-nums text-gray-400 whitespace-nowrap">{formatNumber(asset.amount, displayMode)}</td>
-                                                        <td className="py-2 sm:py-3 px-3 sm:px-4 text-right text-[12px] tabular-nums font-bold text-indigo-500 dark:text-indigo-400 whitespace-nowrap">{asset.rate}%</td>
-                                                        <td className={`py-2 sm:py-3 px-3 sm:px-4 text-right text-[12px] sm:text-[13px] tabular-nums whitespace-nowrap ${asset.monthlyGross >= 0 ? 'text-gray-900 dark:text-gray-200' : 'text-red-500'}`}>
-                                                            {formatNumber(asset.monthlyGross, displayMode, 0)}
-                                                        </td>
-                                                        <td className="py-2 sm:py-3 px-3 sm:px-4 text-right text-[12px] tabular-nums text-red-400 whitespace-nowrap">
-                                                            <div className="opacity-70">-{formatNumber(asset.monthlyFee, displayMode, 0)}</div>
-                                                        </td>
-                                                        <td className={`py-2 sm:py-3 px-3 sm:px-4 text-right text-[13px] sm:text-[14px] tabular-nums font-bold whitespace-nowrap ${asset.monthlyNet >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600'}`}>
-                                                            {asset.monthlyNet > 0 ? '+' : ''}{formatNumber(asset.monthlyNet, displayMode, 0)}
-                                                        </td>
-                                                    </tr>
-                                                ))}
+                                                {items.map((asset, idx) => {
+                                                    const isLastItem = idx === items.length - 1;
+                                                    return (
+                                                        <tr key={`${sectorKey}-${idx}`} className="group hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                                                            <td className="py-2.5 px-4">
+                                                                <div className="flex items-center pl-7 relative">
+                                                                    <div className="absolute left-3 top-0 bottom-0 w-4 pointer-events-none">
+                                                                        <div className="absolute left-1.5 top-0 bottom-1/2 w-px bg-slate-200 dark:bg-slate-700"></div>
+                                                                        <div className="absolute left-1.5 top-1/2 w-2.5 h-px bg-slate-200 dark:bg-slate-700"></div>
+                                                                        {!isLastItem && (
+                                                                            <div className="absolute left-1.5 top-1/2 bottom-0 w-px bg-slate-200 dark:bg-slate-700"></div>
+                                                                        )}
+                                                                    </div>
+                                                                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300 truncate group-hover:text-slate-900 dark:group-hover:text-white">
+                                                                        {asset.name}
+                                                                    </span>
+                                                                </div>
+                                                            </td>
+                                                            <td className="py-2.5 px-4 text-right font-mono text-xs text-slate-400 tabular-nums whitespace-nowrap">
+                                                                {formatNumber(asset.amount, displayMode)}
+                                                            </td>
+                                                            <td className="py-2.5 px-4 text-right font-mono text-xs font-bold text-indigo-600 dark:text-indigo-400 tabular-nums whitespace-nowrap">
+                                                                {asset.rate}%
+                                                            </td>
+                                                            <td className={`py-2.5 px-4 text-right font-mono text-xs tabular-nums whitespace-nowrap ${asset.monthlyGross >= 0 ? 'text-slate-700 dark:text-slate-300' : 'text-rose-500'}`}>
+                                                                {formatNumber(asset.monthlyGross, displayMode, 1)}
+                                                            </td>
+                                                            <td className="py-2.5 px-4 text-right font-mono text-xs text-rose-400 tabular-nums whitespace-nowrap">
+                                                                {asset.monthlyFee > 0 ? `-${formatNumber(asset.monthlyFee, displayMode, 1)}` : '-'}
+                                                            </td>
+                                                            <td className={`py-2.5 px-4 text-right font-mono text-xs font-bold tabular-nums whitespace-nowrap ${asset.monthlyNet >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                                                                {asset.monthlyNet > 0 ? '+' : ''}{formatNumber(asset.monthlyNet, displayMode, 1)}만
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
                                             </React.Fragment>
                                         );
                                     })}
-                                    <tr className="border-t-2 border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-gray-700 font-bold">
-                                        <td className="py-2.5 sm:py-4 px-3 sm:px-4 whitespace-nowrap">총계</td>
-                                        <td className="py-2.5 sm:py-4 px-3 sm:px-4 text-right whitespace-nowrap">-</td>
-                                        <td className="py-2.5 sm:py-4 px-3 sm:px-4 text-right whitespace-nowrap">-</td>
-                                        <td className={`py-2.5 sm:py-4 px-3 sm:px-4 text-right tabular-nums whitespace-nowrap ${totalCapitalGrossIncome >= 0 ? 'text-blue-600 dark:text-blue-400' : 'text-red-600'}`}>{formatNumber(totalCapitalGrossIncome, displayMode, 0)}</td>
-                                        <td className="py-2.5 sm:py-4 px-3 sm:px-4 text-right tabular-nums text-red-600 dark:text-red-400 whitespace-nowrap">-{formatNumber(totalCapitalTax, displayMode, 0)}</td>
-                                        <td className={`py-2.5 sm:py-4 px-3 sm:px-4 text-right tabular-nums whitespace-nowrap ${totalCapitalNetIncome >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600'}`}>
-                                            {totalCapitalNetIncome > 0 ? '+' : ''}{formatNumber(totalCapitalNetIncome, displayMode, 2)}
+                                    <tr className="bg-slate-100/90 dark:bg-slate-800/90 border-t-2 border-slate-300 dark:border-slate-700 font-mono font-black text-slate-900 dark:text-white">
+                                        <td className="py-3.5 px-4 font-sans text-sm whitespace-nowrap">총계</td>
+                                        <td className="py-3.5 px-4 text-right text-sm tabular-nums whitespace-nowrap">{formatNumber(currentGrossTotal, displayMode)}만</td>
+                                        <td className="py-3.5 px-4 text-right text-xs text-slate-500 tabular-nums whitespace-nowrap">{formatNumber(weightedAnnualYield, displayMode, 2)}%</td>
+                                        <td className={`py-3.5 px-4 text-right text-sm tabular-nums whitespace-nowrap ${totalCapitalGrossIncome >= 0 ? 'text-blue-600 dark:text-blue-400' : 'text-rose-500'}`}>{formatNumber(totalCapitalGrossIncome, displayMode, 1)}만</td>
+                                        <td className="py-3.5 px-4 text-right text-sm text-rose-500 tabular-nums whitespace-nowrap">-{formatNumber(totalCapitalTax, displayMode, 1)}만</td>
+                                        <td className={`py-3.5 px-4 text-right text-sm tabular-nums whitespace-nowrap ${totalCapitalNetIncome >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                                            {totalCapitalNetIncome > 0 ? '+' : ''}{formatNumber(totalCapitalNetIncome, displayMode, 1)}만
                                         </td>
                                     </tr>
                                 </tbody>
@@ -10597,7 +12008,13 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                 return <SkeletonDashboard />;
             }
 
-            const navLabels = window.navLabels || {};
+            const navLabels = {
+                ...(window.navLabels || {}),
+                'detail-analysis': {
+                    ...(window.navLabels?.['detail-analysis'] || {}),
+                    title: '자산 상세 분석'
+                }
+            };
 
             return (
                 (calculation.error || layoutOrder.length === 0) ? 
@@ -10608,8 +12025,8 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                     </button>
                 </div>
                 :
-                <div className={`relative min-h-screen transition-colors duration-700 pb-20 sm:pb-0 ${editingPhase !== null ? 'bg-indigo-50 dark:bg-indigo-950/30' : 'bg-white dark:bg-gray-900'}`}>
-                    {/* [PRO] 실시간 손익 날씨 앰비언트 효과 (화면 좌/우 여백 100% 격리 렌더링) */}
+                <div className={`relative min-h-screen transition-colors duration-700 pb-20 sm:pb-0 ${editingPhase !== null ? 'bg-indigo-50 dark:bg-indigo-950/30' : 'bg-slate-50/70 dark:bg-slate-950'}`}>
+                    {/* [PRO] 실시간 손익 날씨 앰비언트 효과 (좌측 사이드바 + 상단 KPI 요약 영역 글래스 투과 렌더링) */}
                     {weatherEffectIntensity > 0 && (
                         <WeatherAtmosphere 
                             dayProfitPct={todayProfitPct} 
@@ -10618,6 +12035,8 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                             isPro={isPro}
                             isAdmin={isAdmin}
                             thresholds={weatherThresholds}
+                            sidebarWidth={isSidebarCollapsed ? 64 : 240}
+                            topBandHeight={270}
                         />
                     )}
                     {/* 부드러운 시뮬레이션 모드 배경 효과 */}
@@ -10685,37 +12104,33 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                             </div>
                         </div>
                     )}
-                    <div className="sticky top-0 z-50 bg-white dark:bg-gray-800 shadow-sm border-b dark:border-gray-700">
-                        <div className="max-w-7xl mx-auto px-5 sm:px-6 lg:px-8">
-                            <div className="flex justify-between items-center h-16 gap-4">
-                                <div className="flex items-center flex-shrink-0">
-                                    <h1 id="app-title" className="text-lg sm:text-2xl font-black tracking-tight text-gray-900 dark:text-white cursor-pointer whitespace-nowrap flex items-center gap-1.5 sm:gap-2 active:scale-98 transition-transform" onClick={cycleDisplayMode} title="클릭하여 모드 전환">
+                    <div className="sticky top-0 z-50 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800">
+                        <div className="w-full px-4 sm:px-6">
+                            <div className="flex justify-between items-center h-13 gap-3">
+                                <div className="flex items-center gap-3 flex-shrink-0 min-w-0">
+                                    <h1 id="app-title" className="text-base font-black tracking-tight text-slate-900 dark:text-white cursor-pointer whitespace-nowrap flex items-center gap-2 active:scale-98 transition-transform" onClick={cycleDisplayMode} title="클릭하여 프라이빗/비율 모드 전환">
+                                        <img src="/icon.svg" alt="자산 플래너" className="w-7 h-7 rounded-lg shadow-2xs shrink-0" />
                                         <span>자산 플래너</span>
                                         {titleText}
                                     </h1>
-                                </div>
-
-                                {/* [개편] 헤더 통합 카테고리 탭: 데스크톱 화면에서만 노출 (모바일은 하단 고정 탭바로 분리) */}
-                                <div className="hidden lg:flex items-center gap-10 h-full px-8">
-                                    {[
-                                        { id: 'input', label: '데이터 입력' },
-                                        { id: 'visualization', label: '시각화' },
-                                        { id: 'analysis', label: '분석' },
-                                        { id: 'community', label: '커뮤니티' },
-                                        { id: 'tools', label: '추가 기능' }
-                                    ].map(tab => (
-                                        <button
-                                            key={tab.id}
-                                            onClick={() => { setActiveTab(tab.id); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                                            className={`px-4 py-2 rounded-full text-sm font-bold transition-all ${
-                                                activeTab === tab.id 
-                                                ? 'bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400' 
-                                                : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'
-                                            }`}
-                                        >
-                                            {tab.label}
-                                        </button>
-                                    ))}
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsSidebarCollapsed(prev => !prev)}
+                                        className="hidden lg:inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                        title={isSidebarCollapsed ? '사이드바 펼치기' : '사이드바 접기'}
+                                    >
+                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24">
+                                            <rect x="3" y="4" width="18" height="16" rx="2" />
+                                            <path strokeLinecap="round" d="M9 4v16" />
+                                        </svg>
+                                    </button>
+                                    <span className="hidden lg:inline-flex items-center gap-1.5 text-xs text-slate-400 dark:text-slate-500 font-semibold pl-1 truncate">
+                                        <span>{sidebarSectorOrder.find(s => s.id === activeTab)?.label?.replace(/^[^\s]+\s/, '') || activeTab}</span>
+                                        <span>/</span>
+                                        <span className="text-slate-700 dark:text-slate-200 font-bold">
+                                            {activeTab === 'community' ? '커뮤니티 광장' : activeTab === 'tools' ? '추가 기능' : (navLabels[activePanel]?.title || navLabels[selectedMenuPanel]?.title || '자산 상세입력')}
+                                        </span>
+                                    </span>
                                 </div>
 
                                 <div id="header-actions" className="hidden sm:flex items-center gap-2 sm:gap-3"> 
@@ -10740,8 +12155,8 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                         </button>
                                     </div>
 
-                                    <button onClick={() => setIsApiKeyModalOpen(true)} className="p-2 text-gray-500 hover:text-indigo-500 transition-colors active:scale-95 flex items-center justify-center" title="API 키 및 연동 설정">
-                                         <span className="text-xl leading-none">🔑</span>
+                                    <button onClick={() => setIsApiKeyModalOpen(true)} className="p-2 text-slate-500 hover:text-blue-600 transition-colors active:scale-95 flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer" title="API 키 및 연동 설정">
+                                         <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
                                     </button>
                                     <button onClick={() => setIsSettingsModalOpen(true)} className="p-2 text-gray-500 hover:text-blue-500 transition-colors" title="설정">
                                         <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
@@ -10780,19 +12195,20 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                 onClick={() => setIsMobileDrawerOpen(false)} 
                             />
                             
-                            {/* 슬라이드 드로어 패널 */}
-                            <div className="fixed inset-y-0 right-0 w-80 max-w-[85vw] bg-white dark:bg-gray-800 shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-300 border-l dark:border-gray-700">
+                            {/* 슬라이드 드로어 패널 (Clean Fintech 통일 톤 + 모노크롬 SVG) */}
+                            <div className="fixed inset-y-0 right-0 w-80 max-w-[85vw] bg-white dark:bg-slate-900 shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-200 border-l border-slate-200/80 dark:border-slate-800">
                                 {/* 드로어 헤더 */}
-                                <div className="p-4 border-b dark:border-gray-700 flex items-center justify-between bg-gray-50/80 dark:bg-gray-800/80">
-                                    <div className="flex items-center gap-2">
-                                        <span className="text-xl">💼</span>
-                                        <span className="font-extrabold text-base text-gray-900 dark:text-white">자산 플래너 메뉴</span>
+                                <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-900">
+                                    <div className="flex items-center gap-2.5">
+                                        <img src="/icon.svg" alt="자산 플래너" className="w-6 h-6 rounded-md shadow-2xs shrink-0" />
+                                        <span className="font-black text-sm text-slate-900 dark:text-white tracking-tight">자산 플래너 메뉴</span>
                                     </div>
                                     <button 
+                                        type="button"
                                         onClick={() => setIsMobileDrawerOpen(false)}
-                                        className="p-2 rounded-xl text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-200/50 dark:hover:bg-gray-700 transition-all"
+                                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                                     >
-                                        ✕
+                                        <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
                                     </button>
                                 </div>
 
@@ -10801,22 +12217,23 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                     {/* 사용자 프로필 / 로그인 상태 카드 */}
                                     {!verifiedEmail ? (
                                         <button 
+                                            type="button"
                                             onClick={() => { setIsMobileDrawerOpen(false); handleLogin(); }}
-                                            className="w-full p-3.5 rounded-2xl bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 font-bold flex items-center justify-center gap-2.5 shadow-sm border border-blue-200 dark:border-blue-800 active:scale-98 transition-all"
+                                            className="w-full p-3 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 font-bold text-xs flex items-center justify-center gap-2 border border-blue-200/80 dark:border-blue-800 active:scale-98 transition-all"
                                         >
-                                            <svg className="w-5 h-5" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
+                                            <svg className="w-4 h-4" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>
                                             <span>Google 로그인</span>
                                         </button>
                                     ) : (
-                                        <div className="p-3.5 rounded-2xl bg-gray-50 dark:bg-gray-700/50 border border-gray-200 dark:border-gray-700 space-y-2">
+                                        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 space-y-2">
                                             <div className="flex items-center justify-between">
-                                                <span className="text-xs font-bold text-gray-800 dark:text-gray-200 truncate max-w-[170px]">{userProfile?.full_name || verifiedEmail}</span>
-                                                <span className={`text-[10px] px-2 py-0.5 rounded-full font-black ${isPro ? 'bg-amber-100 text-amber-700' : 'bg-gray-200 text-gray-600 dark:bg-gray-600 dark:text-gray-300'}`}>
+                                                <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate max-w-[170px]">{userProfile?.full_name || verifiedEmail}</span>
+                                                <span className={`text-[10px] px-2 py-0.5 rounded-full font-black ${isPro ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300' : 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}`}>
                                                     {isAdmin ? 'ADMIN' : (isPro ? 'PRO' : 'FREE')}
                                                 </span>
                                             </div>
-                                            <div className="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400">
-                                                <span className={`w-2 h-2 rounded-full ${syncStatus === 'synced' ? 'bg-green-500' : syncStatus === 'syncing' ? 'bg-yellow-500 animate-pulse' : syncStatus === 'error' ? 'bg-red-500' : 'bg-gray-300'}`}></span>
+                                            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                                <span className={`w-1.5 h-1.5 rounded-full ${syncStatus === 'synced' ? 'bg-emerald-500' : syncStatus === 'syncing' ? 'bg-amber-400 animate-pulse' : syncStatus === 'error' ? 'bg-rose-500' : 'bg-slate-300'}`}></span>
                                                 <span>{syncStatus === 'synced' ? '클라우드 동기화 완료' : syncStatus === 'syncing' ? '동기화 중...' : syncStatus === 'error' ? '동기화 실패' : '동기화 대기'}</span>
                                             </div>
                                         </div>
@@ -10824,68 +12241,76 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
 
                                     {/* 주요 데이터 및 작업 */}
                                     <div className="space-y-1">
-                                        <span className="text-[11px] font-black text-gray-400 dark:text-gray-500 tracking-wider uppercase px-2">데이터 및 보고서</span>
+                                        <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 tracking-wider uppercase px-2">데이터 및 보고서</span>
                                         <button 
+                                            type="button"
                                             onClick={() => { setIsMobileDrawerOpen(false); saveToPDF(); }}
                                             disabled={editingPhase !== null}
-                                            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-200 font-bold text-sm transition-all text-left"
+                                            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs transition-colors text-left"
                                         >
-                                            <span className="text-lg">📄</span>
+                                            <svg className="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
                                             <span>PDF 보고서 저장</span>
                                         </button>
                                         <button 
+                                            type="button"
                                             onClick={() => { setIsMobileDrawerOpen(false); handleOpenAIAnalysis(); }}
-                                            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 font-bold text-sm transition-all text-left"
+                                            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 font-bold text-xs transition-colors text-left"
                                         >
-                                            <span className="text-lg">🤖</span>
+                                            <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" /></svg>
                                             <span>AI 자산 분석</span>
                                         </button>
                                         <button 
+                                            type="button"
                                             onClick={() => { setIsMobileDrawerOpen(false); setIsScreenshotModalOpen(true); }}
-                                            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 font-bold text-sm transition-all text-left"
+                                            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 font-bold text-xs transition-colors text-left"
                                         >
-                                            <span className="text-lg">📷</span>
+                                            <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" /><path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
                                             <span>스크린샷 자산 업데이트</span>
                                         </button>
                                         <button 
+                                            type="button"
                                             onClick={() => { setIsMobileDrawerOpen(false); saveCurrentAsset(); }}
-                                            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-purple-50 dark:hover:bg-purple-950/40 text-purple-600 dark:text-purple-400 font-bold text-sm transition-all text-left"
+                                            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-purple-50 dark:hover:bg-purple-950/40 text-purple-600 dark:text-purple-400 font-bold text-xs transition-colors text-left"
                                         >
-                                            <span className="text-lg">📈</span>
+                                            <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
                                             <span>현재 자산 스냅샷 저장</span>
                                         </button>
                                     </div>
 
                                     {/* 환경 설정 및 관리자 */}
-                                    <div className="space-y-1 pt-2 border-t dark:border-gray-700">
-                                        <span className="text-[11px] font-black text-gray-400 dark:text-gray-500 tracking-wider uppercase px-2">환경 설정</span>
+                                    <div className="space-y-1 pt-2 border-t border-slate-100 dark:border-slate-800">
+                                        <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 tracking-wider uppercase px-2">환경 설정</span>
                                         <button 
+                                            type="button"
                                             onClick={() => { setIsMobileDrawerOpen(false); setIsSettingsModalOpen(true); }}
-                                            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-gray-50 dark:bg-gray-700/60 hover:bg-gray-100 dark:hover:bg-gray-700 text-blue-600 dark:text-blue-400 font-extrabold text-sm transition-all text-left"
+                                            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 dark:hover:bg-slate-800 text-blue-600 dark:text-blue-400 font-bold text-xs transition-colors text-left"
                                         >
-                                            <span className="text-lg">⚙️</span>
+                                            <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
                                             <span>앱 통합 설정</span>
                                         </button>
                                         <button 
+                                            type="button"
                                             onClick={() => { setIsMobileDrawerOpen(false); setIsApiKeyModalOpen(true); }}
-                                            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-200 font-bold text-sm transition-all text-left"
+                                            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs transition-colors text-left"
                                         >
-                                            <span className="text-lg">🔑</span>
+                                            <svg className="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" /></svg>
                                             <span>API 키 및 연동 설정</span>
                                         </button>
                                         <button 
+                                            type="button"
                                             onClick={() => { setIsMobileDrawerOpen(false); setIsSuggestionModalOpen(true); }}
-                                            className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-800 dark:text-gray-200 font-bold text-sm transition-all text-left"
+                                            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs transition-colors text-left"
                                         >
-                                            <span className="text-lg">💡</span>
+                                            <svg className="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" /></svg>
                                             <span>기능 제안하기</span>
                                         </button>
                                         {isAdmin && (
                                             <button 
+                                                type="button"
                                                 onClick={() => { setIsMobileDrawerOpen(false); setIsAdminModalOpen(true); }}
-                                                className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 font-extrabold text-sm transition-all text-left"
+                                                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 font-bold text-xs transition-colors text-left"
                                             >
-                                                <span className="text-lg">🛡️</span>
+                                                <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>
                                                 <span>관리자 대시보드</span>
                                             </button>
                                         )}
@@ -10895,9 +12320,33 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                         </div>
                     )}
 
-                    {/* [모바일 전용 하단 고정 내비게이션 바] */}
-                    <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-gray-800/95 backdrop-blur-md border-t border-gray-200 dark:border-gray-700 px-2 py-1 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]">
-                        <div className="grid grid-cols-5 items-center justify-around max-w-md mx-auto">
+                    {/* [모바일 전용 하단 고정 이중 내비게이션 바: 엄지 영역 서브 섹션 바 + 메인 4탭 바] */}
+                    <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/90 dark:border-slate-800 shadow-[0_-6px_24px_rgba(15,23,42,0.08)]">
+                        {/* 상단 슬림 서브 섹션 바 (입력 / 시각화·분석 탭일 때만 표시) */}
+                        {!isExporting && editingPhase === null && TAB_MAPPING[activeTab] && TAB_MAPPING[activeTab].length > 1 && (
+                            <div className="border-b border-slate-100 dark:border-slate-800/80 px-2.5 py-1.5 bg-slate-50/80 dark:bg-slate-900/70">
+                                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar max-w-md mx-auto">
+                                    {TAB_MAPPING[activeTab].filter(pid => (pid !== 'scenario' || scenarios.length > 0) && (pid !== 'history' || assetHistory.length > 0)).map(pid => {
+                                        const isActiveSub = activePanel === pid || (activePanel === 'summary' && selectedMenuPanel === pid);
+                                        return (
+                                            <button
+                                                key={pid}
+                                                type="button"
+                                                onClick={() => scrollToPanel(pid)}
+                                                className={`px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap transition-all shrink-0 cursor-pointer ${
+                                                    isActiveSub
+                                                        ? 'bg-slate-900 dark:bg-blue-600 text-white shadow-2xs'
+                                                        : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700'
+                                                }`}
+                                            >
+                                                {navLabels[pid]?.title || pid}
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+                        <div className="grid grid-cols-4 items-center justify-around max-w-md mx-auto px-2 py-1">
                             {[
                                 { 
                                     id: 'input', 
@@ -10910,20 +12359,11 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                 },
                                 { 
                                     id: 'visualization', 
-                                    label: '시각화', 
+                                    label: '시각화·분석', 
                                     icon: (active) => (
                                         <svg className={`w-5 h-5 transition-transform ${active ? 'scale-110' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={active ? 2.5 : 2} d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z" />
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={active ? 2.5 : 2} d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z" />
-                                        </svg>
-                                    )
-                                },
-                                { 
-                                    id: 'analysis', 
-                                    label: '분석', 
-                                    icon: (active) => (
-                                        <svg className={`w-5 h-5 transition-transform ${active ? 'scale-110' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={active ? 2.5 : 2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
                                         </svg>
                                     )
                                 },
@@ -10952,6 +12392,11 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                         key={tab.id}
                                         onClick={() => {
                                             setActiveTab(tab.id);
+                                            if (TAB_MAPPING[tab.id]?.[0] && !['community', 'tools'].includes(tab.id)) {
+                                                const firstValid = TAB_MAPPING[tab.id].find(pid => (pid !== 'scenario' || scenarios.length > 0) && (pid !== 'history' || assetHistory.length > 0)) || TAB_MAPPING[tab.id][0];
+                                                setSelectedMenuPanel(firstValid);
+                                                setActivePanel(firstValid);
+                                            }
                                             window.scrollTo({ top: 0, behavior: 'smooth' });
                                         }}
                                         className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all relative ${
@@ -10971,131 +12416,38 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                         </div>
                     </nav>
 
-                    {/* ===== 메인 콘텐츠 ===== */}
-                    <div id="dashboard-content" className="p-4 sm:p-6 max-w-[90rem] mx-auto flex flex-col lg:flex-row gap-8">
-                        {/* [추가] 사이드바 내비게이션 */}
-                        <aside className="hidden lg:block w-52 flex-shrink-0">
-                            <div className="sticky top-24 space-y-4 max-h-[calc(100vh-6rem)] overflow-y-auto custom-scrollbar">
-                            {/* 클라우드 동기화 카드 */}
-                            <div className="mb-4 p-3 bg-gradient-to-br from-indigo-50 to-blue-50 dark:from-indigo-900/40 dark:to-blue-900/40 rounded-xl border border-indigo-200 dark:border-indigo-800 shadow-sm">
-                                <div className="flex items-center justify-between mb-2">
-                                    <span onClick={isLocal ? handleLocalTestToggle : undefined} className={`text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider flex items-center gap-1 ${isLocal ? 'cursor-pointer hover:text-indigo-800 dark:hover:text-indigo-200' : ''}`} title={isLocal ? "클릭하여 로컬 테스트 모드 전환" : undefined}>
-                                        내 정보
-                                        {syncStatus === 'error' && <span title={syncError} className="cursor-help text-red-500">⚠️</span>}
-                                    </span>
-                                    {verifiedEmail && (
-                                        <div className="flex items-center gap-1.5">
-                                            <span className={`text-[9px] font-medium ${syncStatus === 'synced' ? 'text-green-600' : syncStatus === 'syncing' ? 'text-yellow-600' : syncStatus === 'error' ? 'text-red-600' : 'text-gray-400'}`}>
-                                                {syncStatus === 'synced' ? (lastSyncTime ? `동기화됨 (${lastSyncTime})` : '동기화됨') : syncStatus === 'syncing' ? '동기화 중' : syncStatus === 'error' ? '동기화 실패' : '대기'}
-                                            </span>
-                                            <div className={`w-2 h-2 rounded-full ${syncStatus === 'synced' ? 'bg-green-500' : syncStatus === 'syncing' ? 'bg-yellow-500 animate-pulse' : syncStatus === 'error' ? 'bg-red-500' : 'bg-gray-300'}`}></div>
-                                        </div>
-                                    )}
-                                </div>
-                                
-                                {isLoadingCloud ? (
-                                    <div className="py-2 text-center">
-                                        <div className="inline-block w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin mb-1"></div>
-                                        <div className="text-[10px] text-indigo-600 font-medium">데이터 불러오는 중...</div>
-                                    </div>
-                                ) : !verifiedEmail ? (
-                                    <button 
-                                        onClick={handleLogin} 
-                                        className="w-full py-2 bg-white border border-gray-300 text-gray-700 rounded-lg text-[11px] font-bold flex items-center justify-center gap-2 hover:bg-gray-50 transition-colors shadow-sm"
-                                    >
-                                        <svg className="w-3 h-3" viewBox="0 0 24 24">
-                                            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-                                            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-                                            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/>
-                                            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
-                                        </svg>
-                                        Google로 로그인
-                                    </button>
-                                ) : (
-                                    <div className="space-y-2">
-                                        <div className="text-[11px] font-bold text-gray-800 dark:text-gray-200 truncate mb-1">
-                                            {userProfile?.full_name || verifiedEmail}
-                                        </div>
-                                        <div className="grid grid-cols-1 gap-2">
-                                            <button 
-                                                onClick={() => setIsSettingsModalOpen(true)}
-                                                className="w-full py-2.5 rounded-lg text-[11px] font-bold transition-all shadow-sm flex items-center justify-center gap-2 bg-sky-50 text-sky-700 hover:bg-sky-100 dark:bg-sky-900/30 dark:text-sky-300 dark:hover:bg-sky-900/50 border border-sky-100 dark:border-sky-800"
-                                            >
-                                                ⚙️ 앱 설정 및 보안
-                                            </button>
-                                            {!isPro && (
-                                                <button 
-                                                    onClick={async () => {
-                                                        const code = prompt('발급받은 후원 코드를 입력하세요:');
-                                                        if (code) {
-                                                            setIsLoadingCloud(true);
-                                                            try {
-                                                                const { data, error } = await withRetry(() => 
-                                                                    supabase.rpc('redeem_code', { input_code: code.trim() })
-                                                                );
-                                                                if (error) throw error;
-                                                                if (data) {
-                                                                    addToast('🎉 후원 코드가 확인되었습니다! PRO 모드가 활성화됩니다.', 'success');
-                                                                    const { data: { session } } = await withRetry(() => supabase.auth.getSession());
-                                                                    if (session) checkSubscription(session, true);
-                                                                } else {
-                                                                    addToast('❌ 유효하지 않거나 이미 사용된 코드입니다.', 'error');
-                                                                }
-                                                            } catch (err) {
-                                                                console.error('Redeem error:', err);
-                                                                addToast('오류가 발생했습니다: ' + err.message, 'error');
-                                                            } finally {
-                                                                setIsLoadingCloud(false);
-                                                            }
-                                                        }
-                                                    }}
-                                                    className="w-full py-2.5 bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-400 rounded-lg text-[11px] font-bold hover:bg-green-100 dark:hover:bg-green-900/50 transition-all shadow-sm border border-green-100 dark:border-green-800"
-                                                >
-                                                    🎫 후원 코드 등록
-                                                </button>
-                                            )}
-                                            {isAdmin && (
-                                                <button onClick={() => setIsAdminModalOpen(true)} className="w-full py-2.5 bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-400 rounded-lg text-[11px] font-bold hover:bg-green-100 dark:hover:bg-green-900/50 transition-all shadow-sm border border-green-100 dark:border-green-800">
-                                                    🛡️ 관리자 대시보드
-                                                </button>
-                                            )}
-                                            <button 
-                                                onClick={() => setIsSuggestionModalOpen(true)} 
-                                                className="w-full py-2.5 bg-yellow-50 dark:bg-yellow-900/30 text-yellow-600 dark:text-yellow-400 rounded-lg text-[11px] font-bold hover:bg-yellow-100 dark:hover:bg-yellow-900/50 transition-all shadow-sm border border-yellow-100 dark:border-yellow-800"
-                                            >
-                                                💡 기능 제안 / 버그 신고
-                                            </button>
-                                            <button onClick={() => handleLogout()} className="w-full py-2.5 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 rounded-lg text-[11px] font-bold hover:bg-red-50 hover:text-red-500 hover:border-red-200 dark:hover:bg-red-900/20 dark:hover:text-red-400 transition-all shadow-sm">
-                                                🚪 로그아웃
-                                            </button>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-
-                            <div className="bg-white dark:bg-gray-900 p-2 rounded-xl shadow-sm border border-gray-100 dark:border-gray-800 space-y-1">
+                    {/* ===== 메인 콘텐츠 (풀-블리드 워크스페이스) ===== */}
+                    <div id="dashboard-content" className="w-full flex flex-col lg:flex-row min-h-[calc(100vh-3.25rem)] bg-transparent">
+                        {/* 좌측 풀-높이 고정 슬림 사이드바 (접기 시 64px 아이콘 레일, 날씨 활성 시 반투명 글래스 투과) */}
+                        <aside className={`hidden lg:flex lg:flex-col flex-shrink-0 border-r border-slate-200/80 dark:border-slate-800 py-3.5 transition-all duration-200 ${weatherEffectIntensity > 0 ? 'bg-white/62 dark:bg-slate-900/68 backdrop-blur-[2px]' : 'bg-white dark:bg-slate-900'} ${isSidebarCollapsed ? 'w-16 px-2' : 'w-60 px-3'}`}>
+                            <div className="sticky top-16 flex flex-col justify-between min-h-[calc(100vh-5rem)] max-h-[calc(100vh-5rem)] overflow-y-auto custom-scrollbar space-y-3">
+                            {/* 1. 상단: 계층형 미니멀 내비게이션 메뉴 (SVG 라인 아이콘, 이모지 없음) */}
+                            <div className="space-y-3">
                                 {sidebarSectorOrder.map((sector, sIdx) => (
                                     <div 
                                         key={sector.id} 
                                         draggable="true"
                                         onDragStart={(e) => handleSectorDragStart(e, sector.id)}
+                                        onDragEnd={() => { setDraggedSectorId(null); setDraggedPanelId(null); }}
                                         onDragOver={(e) => e.preventDefault()}
                                         onDrop={(e) => handleSectorDrop(e, sector.id)}
-                                        className={`p-1 rounded-xl transition-all ${sIdx !== 0 ? "mt-1 pt-2 border-t dark:border-gray-800" : ""} ${draggedSectorId === sector.id ? 'opacity-50 scale-95' : ''}`}
+                                        className={`transition-all ${sIdx !== 0 ? "pt-2.5 border-t border-slate-100 dark:border-slate-800" : ""} ${draggedSectorId === sector.id ? 'opacity-50 scale-95' : ''}`}
                                     >
-                                        <div 
-                                            onClick={() => {
-                                                setActiveTab(sector.id);
-                                                if (sector.id === 'community') {
-                                                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                                                }
-                                            }}
-                                            className={`px-2 mb-1.5 text-[10px] uppercase tracking-widest flex items-center justify-between group/hdr cursor-pointer active:cursor-grabbing ${
-                                            activeTab === sector.id ? 'font-black text-blue-600 dark:text-blue-400' : 'font-bold text-gray-600 dark:text-gray-400 hover:text-blue-500'
-                                        }`}>
-                                            {sector.label}
-                                            <span className="opacity-0 group-hover/hdr:opacity-100 text-[8px] transition-opacity">⋮⋮</span>
-                                        </div>
+                                        {!isSidebarCollapsed && (
+                                            <div 
+                                                onClick={() => {
+                                                    setActiveTab(sector.id);
+                                                    if (sector.id === 'community' || sector.id === 'tools') {
+                                                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                                                    }
+                                                }}
+                                                className={`px-2.5 mb-1 text-[10px] tracking-wider flex items-center justify-between group/hdr cursor-pointer active:cursor-grabbing ${
+                                                activeTab === sector.id ? 'font-extrabold text-slate-500 dark:text-slate-300' : 'font-bold text-slate-400 dark:text-slate-500 hover:text-slate-600'
+                                            }`}>
+                                                <span>{String(sector.label || '').replace(/^[^\w가-힣]+\s*/, '')}</span>
+                                                <span className="opacity-0 group-hover/hdr:opacity-100 text-[9px] transition-opacity">⋮⋮</span>
+                                            </div>
+                                        )}
                                         <div className="space-y-0.5">
                                             {layoutOrder.filter(id => {
                                                 if (!TAB_MAPPING[sector.id] || !TAB_MAPPING[sector.id].includes(id)) return false;
@@ -11105,14 +12457,14 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                             }).concat(
                                                 sector.id === 'community' && !layoutOrder.includes('community') ? ['community'] : []
                                             ).map(id => {
-                                                const isCurrentPanel = activePanel === id || (sector.id === 'community' && activeTab === 'community');
-                                                const isSameTab = activeTab === sector.id;
-                                                
+                                                const isCurrentPanel = (sector.id === 'community' && activeTab === 'community') || (sector.id === 'tools' && activeTab === 'tools') || (activeTab === sector.id && (activePanel === id || (activePanel === 'summary' && selectedMenuPanel === id)));
+                                                const itemTitle = navLabels[id]?.title || (id === 'tools' ? '추가 기능' : '커뮤니티 광장');
                                                 return (
                                                 <button
                                                     key={id} 
                                                     draggable="true"
                                                     onDragStart={(e) => handlePanelDragStart(e, id)}
+                                                    onDragEnd={() => { setDraggedPanelId(null); setDraggedSectorId(null); }}
                                                     onDragOver={handlePanelDragOver}
                                                     onDrop={(e) => handlePanelDrop(e, id)}
                                                     onClick={() => {
@@ -11120,38 +12472,181 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                                         if (id === 'community' || id === 'tools') {
                                                             window.scrollTo({ top: 0, behavior: 'smooth' });
                                                         } else {
-                                                            setTimeout(() => scrollToPanel(id), 50);
+                                                            setSelectedMenuPanel(id);
+                                                            setActivePanel(id);
+                                                            setTimeout(() => scrollToPanel(id), 60);
                                                         }
                                                     }} 
-                                                    className={`w-full text-left px-2 py-1.5 text-xs rounded-lg transition-all flex items-center gap-2 group ${
+                                                    title={itemTitle}
+                                                    className={`w-full text-xs rounded-lg transition-all flex items-center group cursor-pointer ${
+                                                        isSidebarCollapsed ? 'justify-center py-2.5 px-0' : 'text-left px-2.5 py-2 gap-2.5'
+                                                    } ${
                                                         draggedPanelId === id 
                                                         ? 'bg-blue-50 dark:bg-blue-900/40 opacity-50 border border-dashed border-blue-300' 
                                                         : (isCurrentPanel 
-                                                            ? 'font-black text-gray-900 dark:text-gray-100 bg-white dark:bg-gray-800 shadow-sm ring-1 ring-gray-200 dark:ring-gray-700 translate-x-1' 
-                                                            : (isSameTab 
-                                                                ? 'font-medium text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800/50 opacity-100'
-                                                             : 'font-normal text-gray-500 dark:text-gray-500 hover:text-blue-500'
-                                                              )
-                                                            )
+                                                            ? 'font-bold text-blue-600 dark:text-blue-400 bg-blue-50/90 dark:bg-blue-950/50 ring-1 ring-blue-200/70 dark:ring-blue-800/50' 
+                                                            : 'font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-200')
                                                     }`}
                                                 >
-                                                    <span className={`w-1 h-3 rounded-full transition-all ${isCurrentPanel ? 'bg-blue-500 scale-y-110' : 'bg-transparent'}`}></span>
-                                                    <span className={`transition-transform ${isCurrentPanel ? 'scale-110' : 'opacity-70'}`}>{navLabels[id]?.icon || (id === 'tools' ? '✨' : '💬')}</span>
-                                                    <span className="truncate">{navLabels[id]?.title || (id === 'tools' ? '추가 기능' : '커뮤니티 광장')}</span>
+                                                    <span className={isCurrentPanel ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 dark:text-slate-500 group-hover:text-slate-600 dark:group-hover:text-slate-300'}>
+                                                        {renderMinimalNavIcon(id)}
+                                                    </span>
+                                                    {!isSidebarCollapsed && <span className="truncate">{itemTitle}</span>}
                                                 </button>
                                             );})}
                                         </div>
                                     </div>
                                 ))}
                             </div>
-                            
-                            {/* [추가] 토스 실시간 장 운영 캘린더 & 환율 좌우 슬라이더 위젯 (API 키 미등록 시 자동 숨김) */}
-                            <MarketTickerSlide />
 
+                            {/* 2. 하단 고정 영역: 실시간 환율/증시 + 의견함 + 내 정보(로그인/프로필) */}
+                            <div className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                                <MarketTickerSlide collapsed={isSidebarCollapsed} />
+
+                                <button
+                                    type="button"
+                                    onClick={() => isAdmin ? setIsAdminModalOpen(true) : setIsSuggestionModalOpen(true)}
+                                    title={isAdmin ? '관리자 의견함' : '의견함'}
+                                    className={`w-full flex items-center rounded-lg text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer ${isSidebarCollapsed ? 'justify-center py-2 px-0' : 'justify-between px-2.5 py-1.5'}`}
+                                >
+                                    <span className="flex items-center gap-2">
+                                        <svg className="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" /></svg>
+                                        {!isSidebarCollapsed && <span>{isAdmin ? '관리자 의견함' : '의견함'}</span>}
+                                    </span>
+                                    {!isSidebarCollapsed && isAdmin && adminSuggestions.length > 0 && (
+                                        <span className="px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-300 text-[10px] font-black">
+                                            {adminSuggestions.length}
+                                        </span>
+                                    )}
+                                </button>
+
+                                {/* 내 정보 / 로그인 / 동기화 (최하단 고정, 접힘 시 원형 아바타/로그인 아이콘) */}
+                                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                                    {isSidebarCollapsed ? (
+                                        <div className="flex justify-center">
+                                            {!verifiedEmail ? (
+                                                <button
+                                                    type="button"
+                                                    onClick={handleLogin}
+                                                    title="Google로 로그인"
+                                                    className="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/50 text-slate-600 dark:text-slate-300 flex items-center justify-center border border-slate-200 dark:border-slate-700 cursor-pointer"
+                                                >
+                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
+                                                </button>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setIsSettingsModalOpen(true)}
+                                                    title={`${userProfile?.full_name || verifiedEmail} · 앱 설정`}
+                                                    className="w-9 h-9 rounded-full bg-slate-900 dark:bg-blue-600 text-white text-xs font-black flex items-center justify-center hover:opacity-90 cursor-pointer"
+                                                >
+                                                    {(userProfile?.full_name || verifiedEmail || 'U').charAt(0).toUpperCase()}
+                                                </button>
+                                            )}
+                                        </div>
+                                    ) : isLoadingCloud ? (
+                                        <div className="py-1.5 px-2 flex items-center gap-2 text-[11px] text-slate-500">
+                                            <span className="inline-block w-3.5 h-3.5 border-2 border-blue-500 border-t-transparent rounded-full animate-spin"></span>
+                                            <span>동기화 불러오는 중...</span>
+                                        </div>
+                                    ) : !verifiedEmail ? (
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-center justify-between px-1">
+                                                <span onClick={isLocal ? handleLocalTestToggle : undefined} className={`text-[10px] font-bold text-slate-400 ${isLocal ? 'cursor-pointer hover:text-blue-600' : ''}`} title={isLocal ? "클릭하여 로컬 테스트 모드 전환" : undefined}>
+                                                    클라우드 동기화
+                                                </span>
+                                            </div>
+                                            <button 
+                                                onClick={handleLogin} 
+                                                className="w-full py-2 px-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center justify-center gap-2 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                                            >
+                                                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24">
+                                                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
+                                                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
+                                                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"/>
+                                                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
+                                                </svg>
+                                                Google로 로그인
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-center justify-between gap-2 px-1.5 py-1 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors">
+                                                <div className="flex items-center gap-2 min-w-0">
+                                                    <div onClick={isLocal ? handleLocalTestToggle : undefined} className={`w-7 h-7 rounded-full bg-slate-900 dark:bg-blue-600 text-white text-xs font-black flex items-center justify-center shrink-0 ${isLocal ? 'cursor-pointer' : ''}`}>
+                                                        {(userProfile?.full_name || verifiedEmail || 'U').charAt(0).toUpperCase()}
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <div className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                                                            {userProfile?.full_name || verifiedEmail.split('@')[0]}
+                                                        </div>
+                                                        <div
+                                                            className="flex items-center gap-1 text-[10px] text-slate-400"
+                                                            title={syncStatus === 'error' ? (syncError || '동기화 오류') : (lastSyncTime ? `최근 동기화: ${lastSyncTime}` : undefined)}
+                                                        >
+                                                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${syncStatus === 'synced' ? 'bg-emerald-500' : syncStatus === 'syncing' ? 'bg-amber-400 animate-pulse' : syncStatus === 'error' ? 'bg-rose-500' : 'bg-slate-300'}`}></span>
+                                                            <span className="truncate">
+                                                                {syncStatus === 'synced' ? (lastSyncTime ? `동기화 (${lastSyncTime})` : '동기화 완료') : syncStatus === 'syncing' ? '동기화 중' : syncStatus === 'error' ? '동기화 실패' : '대기'}
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setIsSettingsModalOpen(true)}
+                                                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer shrink-0"
+                                                    title="앱 설정 및 보안"
+                                                >
+                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+                                                </button>
+                                            </div>
+                                            <div className="flex items-center gap-1 px-1">
+                                                {!isPro && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={async () => {
+                                                            const code = prompt('발급받은 후원 코드를 입력하세요:');
+                                                            if (code) {
+                                                                setIsLoadingCloud(true);
+                                                                try {
+                                                                    const { data, error } = await withRetry(() => supabase.rpc('redeem_code', { input_code: code.trim() }));
+                                                                    if (error) throw error;
+                                                                    if (data) {
+                                                                        addToast('후원 코드가 확인되었습니다! PRO 모드가 활성화됩니다.', 'success');
+                                                                        const { data: { session } } = await withRetry(() => supabase.auth.getSession());
+                                                                        if (session) checkSubscription(session, true);
+                                                                    } else {
+                                                                        addToast('유효하지 않거나 이미 사용된 코드입니다.', 'error');
+                                                                    }
+                                                                } catch (err) {
+                                                                    addToast('오류가 발생했습니다: ' + err.message, 'error');
+                                                                } finally {
+                                                                    setIsLoadingCloud(false);
+                                                                }
+                                                            }
+                                                        }}
+                                                        className="flex-1 py-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 rounded-md hover:bg-emerald-100 cursor-pointer"
+                                                    >
+                                                        후원 코드
+                                                    </button>
+                                                )}
+                                                {isAdmin && (
+                                                    <button type="button" onClick={() => setIsAdminModalOpen(true)} className="flex-1 py-1 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 rounded-md hover:bg-indigo-100 cursor-pointer">
+                                                        관리자
+                                                    </button>
+                                                )}
+                                                <button type="button" onClick={() => handleLogout()} className="flex-1 py-1 text-[10px] font-bold text-slate-500 hover:text-rose-600 bg-slate-100 dark:bg-slate-800 rounded-md hover:bg-rose-50 cursor-pointer">
+                                                    로그아웃
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
                             </div>
                         </aside>
 
-                        <div id="main-dashboard-panel" className={`flex-1 space-y-8 min-w-0 transition-all duration-700 relative z-10 pb-36 sm:pb-8 ${editingPhase !== null ? 'p-4 sm:p-6 rounded-2xl bg-white/40 dark:bg-gray-800/40 backdrop-blur-md ring-4 ring-indigo-500/30 shadow-[0_0_30px_rgba(99,102,241,0.15)]' : ''}`}>
+                        <div id="main-dashboard-panel" className={`flex-1 p-4 sm:p-6 space-y-6 min-w-0 transition-all duration-700 relative z-10 pb-36 sm:pb-8 ${editingPhase !== null ? 'm-3 rounded-2xl bg-white/40 dark:bg-gray-800/40 backdrop-blur-md ring-4 ring-indigo-500/30 shadow-[0_0_30px_rgba(99,102,241,0.15)]' : ''}`}>
                             {activeTab === 'community' ? (
                                 <React.Suspense fallback={<div className="py-20 text-center text-sm font-bold text-slate-400 animate-pulse">커뮤니티 광장 불러오는 중...</div>}>
                                     <CommunityView
@@ -11187,8 +12682,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                             {(isExporting ? [
                                 'summary', 
                                 ...TAB_MAPPING.input, 
-                                ...TAB_MAPPING.visualization, 
-                                ...TAB_MAPPING.analysis
+                                ...TAB_MAPPING.visualization
                             ] : layoutOrder).map((panelId, index) => {
                                 // [추가] 편집 모드 중에는 집중을 위해 무관한 패널 숨김 처리
                                 if (editingPhase !== null) {
@@ -11197,8 +12691,8 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                     // [수정] PDF 내보내기 중이거나 '온보딩 가이드'가 실행 중일 때는 모든 패널을 렌더링함
                                     if (!isExporting && !isGuideOpen) {
                                         if (panelId === 'summary') { /* 항상 표시 */ }
-                                        else if (activeTab && TAB_MAPPING[activeTab]) {
-                                            if (!TAB_MAPPING[activeTab].includes(panelId)) return null;
+                                        else if (TAB_MAPPING[activeTab] && !TAB_MAPPING[activeTab].includes(panelId)) {
+                                            return null;
                                         }
                                     }
                                 }
@@ -11213,15 +12707,38 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                     onToggle: () => togglePanelCollapse(panelId),
                                 };
 
+                                const renderPanelBlock = (title, content, exportClassName) => {
+                                    if (!isExporting && editingPhase === null) {
+                                        return (
+                                            <div key={panelId} id={panelId} className="scroll-mt-18">
+                                                {content}
+                                            </div>
+                                        );
+                                    }
+                                    return (
+                                        <PanelWrapper key={panelId} {...panelProps} title={title} className={exportClassName}>
+                                            {content}
+                                        </PanelWrapper>
+                                    );
+                                };
+
                                 switch (panelId) {
                                     case 'summary':
-                                        return <PanelWrapper key={panelId} {...panelProps} title="📊 요약 및 설정" className="bg-white dark:bg-gray-900 rounded-lg shadow">
+                                        return <div key={panelId} id="summary">
     <SummaryPanel 
         calculation={calculation}
+        assets={assets}
+        currentSectorTotals={currentSectorTotals}
         isCalculating={isCalculating}
         projectionMonths={projectionMonths}
         baseMonth={baseMonth}
         displayMode={displayMode}
+        onToggleDisplayMode={() => {
+            setCurrentDrillDown(null);
+            setProjectedDrillDown(null);
+            setInvestmentDrillDown(null);
+            setDisplayMode(displayMode === 'amount' ? 'percent' : 'amount');
+        }}
         monthlySalary={monthlySalary}
         setMonthlySalary={setMonthlySalary}
         baseDate={baseDate} setBaseDate={setBaseDate}
@@ -11251,127 +12768,98 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
     />
     
     {calculation.warnings && calculation.warnings.length > 0 && (
-        <div className="mt-6 p-4 bg-red-50 dark:bg-red-900/20 border-l-4 border-red-500 rounded shadow-sm">
-            <h3 className="text-sm font-bold text-red-800 dark:text-red-400 mb-2 flex items-center gap-2">⚠️ 시뮬레이션 경고 ({calculation.warnings.length}건)</h3>
-            <ul className="text-xs text-red-700 dark:text-red-300 list-disc list-inside space-y-1 max-h-40 overflow-y-auto">
+        <div className="mt-4 p-4 bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-900/50 border-l-4 border-l-rose-500 rounded-xl">
+            <h3 className="text-xs font-black text-rose-700 dark:text-rose-400 mb-1.5 flex items-center gap-1.5">
+                <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+                <span>시뮬레이션 확인 필요 ({calculation.warnings.length}건)</span>
+            </h3>
+            <ul className="text-xs text-rose-700/90 dark:text-rose-300 list-disc list-inside space-y-1 max-h-40 overflow-y-auto">
                 {calculation.warnings.map((w, i) => (
                     <li key={i}>[{w.month === '설정' ? '설정' : `${String(w.year).slice(2)}년 ${w.monthNum}월(${w.month}개월 뒤)`}] {w.message}</li>
                 ))}
             </ul>
         </div>
     )}
-</PanelWrapper>;
+</div>;
                                     case 'scenario': 
-                                        return scenarios.length > 0 && (
-                                            <PanelWrapper key={panelId} {...panelProps} title="🔀 시나리오 비교" className="bg-gray-50 dark:bg-gray-900 rounded-lg shadow p-6">
-                                                {renderScenarioPanel()}
-                                            </PanelWrapper>
-                                        );
+                                        return null; // 상세 분석(detail-analysis) 내 '시나리오 비교' 탭으로 통합됨
                                     case 'charts':
-                                        return (
-                                            <PanelWrapper key={panelId} {...panelProps} title="🍩 포트폴리오">
-                                                {renderChartsPanel()}
-                                            </PanelWrapper>
-                                        );
+                                        return renderPanelBlock('포트폴리오', renderChartsPanel());
                                     case 'history':
-                                        return assetHistory.length > 0 && (
-                                            <PanelWrapper key={panelId} {...panelProps} title="📈 자산 히스토리">
+                                        return assetHistory.length > 0 && renderPanelBlock(
+                                            '자산 히스토리',
+                                            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs py-4">
                                                 {renderHistoryPanel()}
-                                            </PanelWrapper>
+                                            </div>
                                         );
                                     case 'life-timeline':
-                                        return (
-                                            <PanelWrapper key={panelId} {...panelProps} title="🗺️ 미래 생애주기 타임라인">
-                                                <React.Suspense fallback={<div className="py-10 text-center text-xs font-bold text-slate-400 animate-pulse">미래 생애주기 타임라인 로딩 중...</div>}>
-                                                    <LifeEventTimelineBoard
-                                                        appData={appData}
-                                                        calculation={calculation}
-                                                        assets={assets}
-                                                        incomeEvents={incomeEvents}
-                                                        expenseEvents={expenseEvents}
-                                                        formatNumber={formatNumber}
-                                                        displayMode={displayMode}
-                                                        onStartEditingPhase={(idx) => {
-                                                            setActiveTab('input');
-                                                            startEditingPhase(idx);
-                                                        }}
-                                                        editingPhase={editingPhase}
-                                                    />
-                                                </React.Suspense>
-                                            </PanelWrapper>
+                                        return renderPanelBlock(
+                                            '미래 생애주기 타임라인',
+                                            <React.Suspense fallback={<div className="py-10 text-center text-xs font-bold text-slate-400 animate-pulse">미래 생애주기 타임라인 로딩 중...</div>}>
+                                                <LifeEventTimelineBoard
+                                                    appData={appData}
+                                                    calculation={calculation}
+                                                    assets={assets}
+                                                    incomeEvents={incomeEvents}
+                                                    expenseEvents={expenseEvents}
+                                                    formatNumber={formatNumber}
+                                                    displayMode={displayMode}
+                                                    onStartEditingPhase={(idx) => {
+                                                        setActiveTab('input');
+                                                        startEditingPhase(idx);
+                                                    }}
+                                                    editingPhase={editingPhase}
+                                                />
+                                            </React.Suspense>
                                         );
                                     case 'fire-clock':
-                                        return (
-                                            <PanelWrapper key={panelId} {...panelProps} title="🔥 FIRE 시계">
-                                                <React.Suspense fallback={<div className="py-12 text-center text-xs font-bold text-slate-400 animate-pulse">FIRE 시계 로딩 중...</div>}>
-                                                    <FireClockSimulator
-                                                        currentAppData={appData}
-                                                        currentCalculation={calculation}
-                                                        monthlySalary={monthlySalary}
-                                                    />
-                                                </React.Suspense>
-                                            </PanelWrapper>
+                                        return renderPanelBlock(
+                                            'FIRE 시계',
+                                            <React.Suspense fallback={<div className="py-12 text-center text-xs font-bold text-slate-400 animate-pulse">FIRE 시계 로딩 중...</div>}>
+                                                <FireClockSimulator
+                                                    currentAppData={appData}
+                                                    currentCalculation={calculation}
+                                                    monthlySalary={monthlySalary}
+                                                />
+                                            </React.Suspense>
                                         );
                                     case 'budget':
-                                        return (
-                                            <PanelWrapper key={panelId} {...panelProps} title="💰 월납입 예산 관리">
-                                                {renderBudgetPanel()}
-                                            </PanelWrapper>
-                                        );
+                                        return renderPanelBlock('월납입 예산 관리', renderBudgetPanel());
                                     case 'memo':
-                                        return (
-                                            <PanelWrapper key={panelId} {...panelProps} title="📝 메모">
-                                                {renderMemoPanel()}
-                                            </PanelWrapper>
-                                        );
+                                        return renderPanelBlock('메모', renderMemoPanel());
                                     case 'rebalance':
-                                        return (
-                                            <PanelWrapper key={panelId} {...panelProps} title="⚠️ 리밸런싱 설정">
-                                                {renderRebalancePanel()}
-                                            </PanelWrapper>
-                                        );
+                                        return renderPanelBlock('리밸런싱 설정', renderRebalancePanel());
                                     case 'assets':
-                                        return (
-                                            <PanelWrapper key={panelId} {...panelProps} title="🏦 자산 상세 입력">
-                                                {renderAssetsPanel()}
-                                            </PanelWrapper>
-                                        );
+                                        return renderPanelBlock('자산 상세 입력', renderAssetsPanel());
                                     case 'expenses':
-                                        return (
-                                            <PanelWrapper key={panelId} {...panelProps} title="💸 월별 지출 관리">
-                                                {renderExpensesPanel()}
-                                            </PanelWrapper>
-                                        );
+                                        return renderPanelBlock('월별 지출 관리', renderExpensesPanel());
                                     case 'events':
-                                        return (
-                                            <PanelWrapper key={panelId} {...panelProps} title="🎉 이벤트 관리">
-                                                {renderEventsPanel()}
-                                            </PanelWrapper>
-                                        );
+                                        return renderPanelBlock('이벤트 관리', renderEventsPanel());
                                     case 'detail-analysis':
-                                        return (
-                                            <PanelWrapper key={panelId} {...panelProps} title="🔍 상세 분석">
-                                                {renderDetailAnalysisPanel()}
-                                            </PanelWrapper>
-                                        );
+                                        return renderPanelBlock('자산 상세 분석', renderDetailAnalysisPanel());
                                     case 'assumptions':
-                                        return (
-                                            <PanelWrapper key={panelId} {...panelProps} title="💡 계산 가정사항" className="bg-sky-50 dark:bg-gray-900 rounded-lg shadow">
-                                                {renderAssumptionsPanel()}
-                                            </PanelWrapper>
-                                        );
+                                        return renderPanelBlock('계산 가정사항', renderAssumptionsPanel(), 'bg-sky-50 dark:bg-gray-900 rounded-lg shadow');
                                     default: return null;
                                 }
                             })}
-                            <div className="mt-12 pt-6 border-t dark:border-gray-800 text-center">
+                            <div className="mt-10 pt-5 border-t border-slate-200/80 dark:border-slate-800 text-center flex items-center justify-center flex-wrap gap-x-2 gap-y-1">
                                 <button 
+                                    type="button"
                                     onClick={() => setIsPrivacyModalOpen(true)} 
-                                    className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200 hover:underline transition-colors"
+                                    className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:underline transition-colors cursor-pointer"
                                 >
                                     개인정보처리방침
                                 </button>
-                                <span className="mx-2 text-gray-300 dark:text-gray-700">|</span>
-                                <span className="text-xs text-gray-400 dark:text-gray-600">© 2024 Asset Planner</span>
+                                <span className="text-slate-300 dark:text-slate-700">|</span>
+                                <button 
+                                    type="button"
+                                    onClick={() => setIsAssumptionsModalOpen(true)} 
+                                    className="text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:underline transition-colors cursor-pointer"
+                                >
+                                    계산 가정사항
+                                </button>
+                                <span className="text-slate-300 dark:text-slate-700">|</span>
+                                <span className="text-xs text-slate-400 dark:text-slate-600">© 2024 Asset Planner</span>
                             </div>
                             </>
                             )}
@@ -11470,6 +12958,60 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                         />
                     )}
                     {window.PrivacyPolicyModal && <window.PrivacyPolicyModal isOpen={isPrivacyModalOpen} onClose={() => setIsPrivacyModalOpen(false)} />}
+
+                    {/* 계산 가정사항 모달 (이모지 없는 담백한 레이아웃) */}
+                    {isAssumptionsModalOpen && (
+                        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center z-[150] p-4" onClick={() => setIsAssumptionsModalOpen(false)}>
+                            <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 w-full max-w-2xl overflow-hidden animate-in zoom-in-95 duration-150" onClick={e => e.stopPropagation()}>
+                                <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                                    <div>
+                                        <h3 className="text-base font-black text-slate-900 dark:text-white tracking-tight">계산 가정사항</h3>
+                                        <p className="text-xs text-slate-400 mt-0.5">자산 시뮬레이션에 적용되는 복리·물가·대출 상환 기준 안내</p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsAssumptionsModalOpen(false)}
+                                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                                    >
+                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+                                    </button>
+                                </div>
+                                <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto custom-scrollbar">
+                                    {(window.getAssumptionsContent ? window.getAssumptionsContent(inflationRate) : []).map((item, idx) => (
+                                        <div key={idx} className="p-4 rounded-xl bg-slate-50/80 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 space-y-2.5">
+                                            <div className="flex items-center gap-2">
+                                                <span className="w-5 h-5 rounded-md bg-slate-900 dark:bg-slate-700 text-white text-[11px] font-bold flex items-center justify-center font-mono">
+                                                    {idx + 1}
+                                                </span>
+                                                <h4 className="text-sm font-bold text-slate-900 dark:text-white">{item.title}</h4>
+                                            </div>
+                                            <ul className="space-y-1.5 pl-1">
+                                                {item.content.map((text, i) => (
+                                                    <li key={i} className="text-xs text-slate-600 dark:text-slate-300 flex items-start gap-2 leading-relaxed">
+                                                        <span className="w-1 h-1 rounded-full bg-slate-400 mt-2 shrink-0" />
+                                                        <span>{text}</span>
+                                                    </li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                    ))}
+                                    <div className="p-4 rounded-xl bg-slate-100/70 dark:bg-slate-800/40 border border-slate-200/60 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                                        <strong className="text-slate-700 dark:text-slate-200 block mb-1">참고사항</strong>
+                                        본 시뮬레이션 결과는 입력한 수익률·물가상승률·납입 조건에 기반한 단순 추정치이며, 실제 미래 자산 가치를 보장하지 않습니다. 세금, 수수료, 시장 변동성 등 외부 변수에 따라 실제 결과는 달라질 수 있습니다.
+                                    </div>
+                                </div>
+                                <div className="px-6 py-3.5 border-t border-slate-100 dark:border-slate-800 flex justify-end bg-slate-50/50 dark:bg-slate-900">
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsAssumptionsModalOpen(false)}
+                                        className="px-4 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold hover:opacity-90 transition-opacity cursor-pointer"
+                                    >
+                                        닫기
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
                     {window.SuggestionModal && <window.SuggestionModal isOpen={isSuggestionModalOpen} onClose={() => setIsSuggestionModalOpen(false)} onSubmit={handleSuggestionSubmit} user={verifiedEmail} />}
                     {window.ProFeaturesModal && <window.ProFeaturesModal isOpen={isProModalOpen} onClose={() => setIsProModalOpen(false)} />}
                     
@@ -11538,12 +13080,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                             </div>
                         )}
 
-                        {!isAdmin && showSuggestionButton && (
-                            <button onClick={() => setIsSuggestionModalOpen(true)} className="hidden sm:flex bg-yellow-500 hover:bg-yellow-600 text-white px-4 h-12 rounded-full shadow-lg items-center gap-2 transition-all hover:scale-105 animate-in slide-in-from-bottom-2 pointer-events-auto" title="의견 보내기">
-                                <span className="text-lg">💡</span>
-                                <span className="text-sm font-bold">의견 보내기</span>
-                            </button>
-                        )}
+                        {/* 의견 보내기는 좌측 사이드바 하단으로 통합 배치 */}
                     </div>
 
                     {window.MobileQuickMenu && <window.MobileQuickMenu 
@@ -11780,7 +13317,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                             className="w-full border rounded-l px-2 py-1 bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-white focus:z-10" 
                                             value={asset.monthlyContrib} 
                                             onChange={(e) => updateAsset(sectorKey, index, 'monthlyContrib', e.target.value)} 
-                                            displayMode={displayMode} 
+                                            displayMode={displayMode}
                                         />
                                         {itemRec > 0 && (
                                             <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-blue-500 dark:text-blue-400 pointer-events-none font-medium z-20">
