@@ -1230,11 +1230,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
             // [개편] 탭 상태 및 분류 재정의
             const [activeTab, setActiveTab] = useState('input'); // 기본값은 데이터 입력
             const [selectedMenuPanel, setSelectedMenuPanel] = useState('assets'); // 1메뉴 1화면 집중 표시
-            const [assetViewMode, setAssetViewMode] = useState(() => localStorage.getItem('asset_view_mode') || 'card'); // 'card' | 'table'
             const [assetSearchQuery, setAssetSearchQuery] = useState('');
-            useEffect(() => {
-                try { localStorage.setItem('asset_view_mode', assetViewMode); } catch (e) {}
-            }, [assetViewMode]);
             const renderMinimalNavIcon = (id) => {
                 const cls = 'w-4 h-4 shrink-0';
                 const paths = {
@@ -3361,7 +3357,9 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                 baseDate = localDateStr, // [수정] UTC 대신 로컬 시간 사용
                 autoUpdateBaseDate = false,
                 excludedSectors = [], // [추가] 비중/리밸런싱 제외 섹터 목록
-                excludedAssetIds = [] // [추가] 개별 자산 비중 제외 ID 목록
+                excludedAssetIds = [], // [추가] 개별 자산 비중 제외 ID 목록
+                assetViewMode = localStorage.getItem('asset_view_mode') || 'card', // [추가] DB 동기화 카드/표 뷰 모드
+                cardDensity = 'normal' // [추가] DB 동기화 카드 일괄 밀도 ('wide' | 'normal' | 'compact')
             } = appData || {};
 
             // ===== Setter 함수들 =====
@@ -3402,6 +3400,14 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
             const setExcludedAssetIds = React.useCallback((value) => setAppData(prev => ({
                 ...prev,
                 excludedAssetIds: typeof value === 'function' ? value(Array.isArray(prev.excludedAssetIds) ? prev.excludedAssetIds : []) : value
+            })), [setAppData]);
+            const setAssetViewMode = React.useCallback((mode) => {
+                try { localStorage.setItem('asset_view_mode', mode); } catch (e) {}
+                setAppData(prev => ({ ...prev, assetViewMode: mode }));
+            }, [setAppData]);
+            const setCardDensity = React.useCallback((density) => setAppData(prev => ({
+                ...prev,
+                cardDensity: density
             })), [setAppData]);
 
             // [스마트 연동] 개별 항목 제외/포함 토글 함수 (모두 제외 시 섹터 자동 제외)
@@ -8307,9 +8313,9 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                                      {/* Left: Income Card */}
                                                      <foreignObject x={0} y={leftY - 50} width={120} height={100}>
                                                          <div className="w-full h-full p-3 rounded-2xl bg-gradient-to-br from-indigo-600 to-blue-600 text-white flex flex-col justify-center items-center shadow-md border border-indigo-400/25">
-                                                             <span className="text-xl mb-1">💰</span>
+                                                             <svg className="w-5 h-5 mb-1 text-white/90" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z" /></svg>
                                                              <span className="text-[10px] font-bold text-white/80 uppercase tracking-wider text-center">월 고정 수입</span>
-                                                             <strong className="text-sm sm:text-base font-extrabold mt-0.5">{formatNumber(monthlySalary, displayMode, 1)}만</strong>
+                                                             <strong className="text-sm sm:text-base font-extrabold mt-0.5 font-mono tabular-nums">{formatNumber(monthlySalary, displayMode, 1)}만</strong>
                                                          </div>
                                                      </foreignObject>
 
@@ -8355,70 +8361,87 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                      );
                                  })()
                             ) : (
-                                /* Receipt View (Original) */
+                                /* Receipt View (Fintech Statement Style — Zero OS Emojis) */
                                 <div className="space-y-3">
-                                    <div className="flex justify-between items-center text-sm">
-                                        <span className="text-gray-500 dark:text-gray-400">월 고정 수입</span>
-                                        <span className="font-bold text-blue-600 dark:text-blue-400">
+                                    {/* 수입 */}
+                                    <div className="flex justify-between items-center py-1.5 px-2.5 rounded-lg bg-blue-50/50 dark:bg-blue-950/20">
+                                        <span className="text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                                            <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
+                                            월 고정 수입
+                                        </span>
+                                        <span className="font-mono font-black text-sm text-blue-600 dark:text-blue-400 tabular-nums">
                                             +{formatNumber(monthlySalary, displayMode, 1)}만원
-                                            <span className="text-xs font-normal text-gray-400 ml-1">(100%)</span>
+                                            <span className="text-[11px] font-semibold text-slate-400 ml-1.5">(100%)</span>
                                         </span>
                                     </div>
-                                    <div className="flex flex-col gap-2">
-                                        <div className="flex justify-between items-center text-sm">
-                                            <span className="text-gray-500 dark:text-gray-400">월 고정 지출</span>
-                                            <span className="font-bold text-red-500">
+
+                                    {/* 고정 지출 */}
+                                    <div className="space-y-1.5">
+                                        <div className="flex justify-between items-center px-2.5 py-1">
+                                            <span className="text-xs sm:text-sm font-bold text-slate-700 dark:text-slate-200 flex items-center gap-2">
+                                                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
+                                                월 고정 지출
+                                            </span>
+                                            <span className="font-mono font-bold text-sm text-rose-500 dark:text-rose-400 tabular-nums">
                                                 -{formatNumber(totalMonthly, displayMode, 1)}만원
-                                                <span className="text-xs font-normal text-gray-400 ml-1">({monthlySalary > 0 ? (totalMonthly / monthlySalary * 100).toFixed(1) : 0}%)</span>
+                                                <span className="text-[11px] font-medium text-slate-400 ml-1.5">({monthlySalary > 0 ? (totalMonthly / monthlySalary * 100).toFixed(1) : 0}%)</span>
                                             </span>
                                         </div>
-                                        {/* 개별 소비 내역 표시 */}
                                         {monthlyExpenses.length > 0 && (
-                                            <div className="space-y-1.5 pl-3 border-l-2 border-red-100 dark:border-red-900/30">
+                                            <div className="space-y-1 ml-3.5 pl-3 border-l border-slate-200 dark:border-slate-800">
                                                 {monthlyExpenses.map((exp, idx) => (
-                                                    <div key={idx} className="flex justify-between items-center text-xs">
-                                                        <span className="text-gray-500 dark:text-gray-400">{exp.name}</span>
-                                                        <span className="text-red-400">
+                                                    <div key={idx} className="flex justify-between items-center text-xs py-0.5 pr-2.5">
+                                                        <span className="text-slate-500 dark:text-slate-400 truncate pr-2">{exp.name}</span>
+                                                        <span className="font-mono text-rose-400 dark:text-rose-400/90 tabular-nums shrink-0">
                                                             -{formatNumber(exp.amount, displayMode, 1)}만원
-                                                            <span className="text-[10px] text-gray-400 ml-1">({monthlySalary > 0 ? (exp.amount / monthlySalary * 100).toFixed(1) : 0}%)</span>
+                                                            <span className="text-[10px] text-slate-400 ml-1.5">({monthlySalary > 0 ? (exp.amount / monthlySalary * 100).toFixed(1) : 0}%)</span>
                                                         </span>
                                                     </div>
                                                 ))}
                                             </div>
                                         )}
                                     </div>
-                                    
-                                    <div className="border-b border-dashed border-gray-300 dark:border-gray-600 my-4"></div>
 
-                                    <div className="space-y-2">
-                                        {autoDepositBreakdown.map((item, index) => (
-                                            <div key={index} className="flex justify-between items-center text-sm">
-                                                <span className="text-gray-600 dark:text-gray-300 flex items-center gap-2">
-                                                    <span className="text-xs w-5 h-5 rounded-full bg-gray-200 dark:bg-gray-700 flex items-center justify-center">{sectorInfo[item.sector]?.icon}</span>
-                                                    {item.name}
-                                                </span>
-                                                <span className="font-medium text-gray-900 dark:text-gray-200">
-                                                    -{formatNumber(item.amount, displayMode, 1)}만원
-                                                    <span className="text-[10px] font-normal text-gray-400 ml-1">({monthlySalary > 0 ? (item.amount / monthlySalary * 100).toFixed(1) : 0}%)</span>
-                                                </span>
-                                            </div>
-                                        ))}
+                                    <div className="border-t border-slate-100 dark:border-slate-800 my-2" />
+
+                                    {/* 저축 / 투자 / 대출 자동 납입 */}
+                                    <div className="space-y-1">
+                                        {autoDepositBreakdown.map((item, index) => {
+                                            const itemColor = sectorInfo[item.sector]?.color || '#6366f1';
+                                            return (
+                                                <div key={index} className="flex justify-between items-center text-xs sm:text-sm px-2.5 py-1 rounded-lg hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors">
+                                                    <span className="text-slate-700 dark:text-slate-200 font-medium flex items-center gap-2 min-w-0 pr-2">
+                                                        <span className="shrink-0 flex items-center justify-center">
+                                                            {renderMinimalSectorIcon(item.sector, itemColor)}
+                                                        </span>
+                                                        <span className="truncate">{item.name}</span>
+                                                    </span>
+                                                    <span className="font-mono font-semibold text-slate-800 dark:text-slate-200 tabular-nums shrink-0">
+                                                        -{formatNumber(item.amount, displayMode, 1)}만원
+                                                        <span className="text-[10px] font-normal text-slate-400 ml-1.5">({monthlySalary > 0 ? (item.amount / monthlySalary * 100).toFixed(1) : 0}%)</span>
+                                                    </span>
+                                                </div>
+                                            );
+                                        })}
                                         {autoDepositBreakdown.length === 0 && (
-                                            <div className="text-center text-xs text-gray-400 py-2 italic">설정된 월납입 내역이 없습니다.</div>
+                                            <div className="text-center text-xs text-slate-400 py-2">설정된 월납입 내역이 없습니다.</div>
                                         )}
                                     </div>
 
-                                    <div className="border-b border-gray-300 dark:border-gray-600 my-4"></div>
-
-                                    <div className="flex justify-between items-center">
-                                        <span className="text-base font-bold text-gray-900 dark:text-white">최종 잔여액</span>
-                                        <div className="text-right">
-                                            <span className={`text-xl font-extrabold ${autoDepositAmount > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-500'}`}>
-                                                {autoDepositAmount > 0 ? '+' : ''}{formatNumber(autoDepositAmount, displayMode, 1)}만원
-                                                <span className="text-xs font-normal text-gray-400 ml-1">({monthlySalary > 0 ? (autoDepositAmount / monthlySalary * 100).toFixed(1) : 0}%)</span>
+                                    {/* 최종 잔여액 */}
+                                    <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-700/80 flex justify-between items-center px-2.5 py-2 rounded-xl bg-slate-50/80 dark:bg-slate-800/50">
+                                        <div className="flex flex-col gap-0.5">
+                                            <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">최종 잔여액</span>
+                                            <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                                                입금 계좌 · {residualAccount}
                                             </span>
-                                            <div className="text-[10px] text-gray-400 mt-1">
-                                                ➜ {residualAccount}
+                                        </div>
+                                        <div className="text-right">
+                                            <span className={`text-base sm:text-lg font-mono font-black tabular-nums ${autoDepositAmount > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500'}`}>
+                                                {autoDepositAmount > 0 ? '+' : ''}{formatNumber(autoDepositAmount, displayMode, 1)}만원
+                                            </span>
+                                            <div className="text-[11px] font-mono font-semibold text-slate-400 tabular-nums">
+                                                수입 대비 {monthlySalary > 0 ? (autoDepositAmount / monthlySalary * 100).toFixed(1) : 0}%
                                             </div>
                                         </div>
                                     </div>
@@ -8984,67 +9007,66 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                             </div>
                         )}
 
-                        {/* 3. 목표 비중 분리 세그먼트 막대바 & 범례 */}
-                        <StackedBarDisplay targets={rebalancingTargets} sectorInfo={sectorInfo} excludedSectors={excludedSectors} darkMode={darkMode} assetSectorOrder={assetSectorOrder} />
+                        {/* 3. 초슬림 1줄 컨트롤 바 (목표 합계 · 예산 상태 · 달성 기간) */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800">
+                            <div className="flex flex-wrap items-center gap-3">
+                                <div className="flex items-center gap-2">
+                                    <span className="text-[11px] font-bold text-slate-400">목표 합계</span>
+                                    <span className={`text-base font-black font-mono tabular-nums ${totalTarget === 100 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                                        {totalTarget}%
+                                    </span>
+                                    {totalTarget !== 100 && (
+                                        <button
+                                            type="button"
+                                            onClick={handleNormalize}
+                                            className="px-2 py-0.5 bg-slate-900 dark:bg-blue-600 hover:opacity-90 text-white text-[10px] font-bold rounded-md transition-opacity cursor-pointer"
+                                        >
+                                            100% 맞춤
+                                        </button>
+                                    )}
+                                </div>
 
-                        {/* 4. 컨트롤 바 (목표 비중 합계 & 목표 달성 기간 설정) */}
-                        <div className="flex flex-wrap items-center justify-between gap-4 p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/70">
-                            <div className="flex items-center gap-3">
-                                <div>
-                                    <span className="text-[10px] font-bold text-slate-400 block">목표 비중 총합</span>
-                                    <div className="flex items-baseline gap-1.5">
-                                        <span className={`text-xl font-black font-mono tracking-tight ${totalTarget === 100 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
-                                            {totalTarget}%
-                                        </span>
-                                        {totalTarget === 100 ? (
-                                            <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-md border border-emerald-200/60">
-                                                정상
+                                {calculation.rebalanceInfo && (
+                                    <div className="hidden md:flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 pl-3 border-l border-slate-200 dark:border-slate-700">
+                                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${calculation.rebalanceInfo.budgetLimited ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                                        {calculation.rebalanceInfo.totalGap === 0 ? (
+                                            <span>전 섹터 균형 유지 중</span>
+                                        ) : calculation.rebalanceInfo.budgetLimited ? (
+                                            <span>
+                                                월 가용 <strong className="font-mono text-slate-700 dark:text-slate-200">{formatNumber(calculation.rebalanceInfo.disposableIncome ?? 0, displayMode)}만</strong> 기준 비례 배분 (필요 {formatNumber(Math.round(calculation.rebalanceInfo.monthlyNeeded ?? 0), displayMode)}만)
                                             </span>
                                         ) : (
-                                            <span className="text-[11px] font-bold text-rose-500 bg-rose-50 dark:bg-rose-950/60 px-2 py-0.5 rounded-md border border-rose-200/60">
-                                                {totalTarget > 100 ? `+${totalTarget - 100}% 초과` : `${100 - totalTarget}% 부족`}
+                                            <span>
+                                                {calculation.rebalanceInfo.targetMonths}개월 내 달성 가능 · 월 권장 <strong className="font-mono text-slate-700 dark:text-slate-200">{formatNumber(Math.round(calculation.rebalanceInfo.monthlyNeeded ?? 0), displayMode)}만</strong>
                                             </span>
                                         )}
                                     </div>
-                                </div>
-                                <button 
-                                    type="button"
-                                    onClick={handleNormalize} 
-                                    disabled={totalTarget === 100}
-                                    className="px-3 py-1.5 bg-slate-900 dark:bg-blue-600 hover:opacity-90 text-white text-xs font-bold rounded-xl transition-all active:scale-95 disabled:opacity-30 disabled:pointer-events-none cursor-pointer"
-                                >
-                                    비중 100% 맞춤
-                                </button>
+                                )}
                             </div>
 
-                            <div className="flex items-center gap-3">
-                                <div className="text-right">
-                                    <span className="text-[10px] font-bold text-slate-400 block">목표 달성 기간</span>
-                                    <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">리밸런싱 제안 기간</span>
-                                </div>
-                                <div className="flex items-center gap-1 bg-white dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+                            <div className="flex items-center gap-2">
+                                <span className="text-[11px] font-bold text-slate-400">달성 기간</span>
+                                <div className="inline-flex items-center bg-slate-100/90 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200/70 dark:border-slate-700">
                                     <button
                                         type="button"
                                         onClick={() => setRebalanceMonths(Math.max(1, (rebalanceMonths || 12) - 1))}
-                                        className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 font-bold text-sm flex items-center justify-center transition-colors cursor-pointer"
-                                        title="1개월 감소"
+                                        className="w-6 h-6 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-slate-700 font-bold text-xs flex items-center justify-center transition-colors cursor-pointer"
                                     >
                                         -
                                     </button>
-                                    <input 
-                                        type="number" 
+                                    <input
+                                        type="number"
                                         min="1"
                                         max="120"
-                                        className="w-12 text-center text-sm font-black font-mono bg-transparent text-slate-900 dark:text-white outline-none" 
-                                        value={rebalanceMonths} 
-                                        onChange={(e) => setRebalanceMonths(Math.max(1, Number(e.target.value)))} 
+                                        className="w-9 text-center text-xs font-black font-mono bg-transparent text-slate-900 dark:text-white outline-none tabular-nums"
+                                        value={rebalanceMonths}
+                                        onChange={(e) => setRebalanceMonths(Math.max(1, Number(e.target.value)))}
                                     />
-                                    <span className="text-xs font-bold text-slate-400 pr-1">개월</span>
+                                    <span className="text-[10px] font-bold text-slate-400 pr-1">개월</span>
                                     <button
                                         type="button"
                                         onClick={() => setRebalanceMonths(Math.min(120, (rebalanceMonths || 12) + 1))}
-                                        className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 font-bold text-sm flex items-center justify-center transition-colors cursor-pointer"
-                                        title="1개월 증가"
+                                        className="w-6 h-6 rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-white dark:hover:bg-slate-700 font-bold text-xs flex items-center justify-center transition-colors cursor-pointer"
                                     >
                                         +
                                     </button>
@@ -9052,36 +9074,16 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                             </div>
                         </div>
 
-                        {/* 5. 예산 제약 알림 배너 */}
-                        {calculation.rebalanceInfo && (
-                            <div className={`p-3 rounded-xl border text-xs font-medium flex items-start sm:items-center gap-2 transition-all ${
-                                calculation.rebalanceInfo.budgetLimited 
-                                    ? 'bg-amber-50/70 border-amber-200/80 text-amber-900 dark:bg-amber-950/30 dark:border-amber-800/60 dark:text-amber-200' 
-                                    : 'bg-emerald-50/70 border-emerald-200/80 text-emerald-900 dark:bg-emerald-950/30 dark:border-emerald-800/60 dark:text-emerald-200'
-                            }`}>
-                                <span className={`w-2 h-2 rounded-full shrink-0 mt-1 sm:mt-0 ${calculation.rebalanceInfo.budgetLimited ? 'bg-amber-500' : 'bg-emerald-500'}`} />
-                                <div className="flex-1 leading-relaxed">
-                                    {calculation.rebalanceInfo.totalGap === 0 ? (
-                                        <span>현재 모든 자산 섹터가 설정된 목표 비중에 부합하여 균형을 유지하고 있습니다.</span>
-                                    ) : calculation.rebalanceInfo.budgetLimited ? (
-                                        <span>
-                                            {calculation.rebalanceInfo.hasOverweightSurplus ? (
-                                                <>기존 비중 초과 자산이 있거나 월 가용 예산(월 {formatNumber(calculation.rebalanceInfo.disposableIncome ?? 0, displayMode)}만원) 대비 필요 납입액(월 {formatNumber(Math.round(calculation.rebalanceInfo.monthlyNeeded ?? 0), displayMode)}만원)이 초과되어 <strong>{calculation.rebalanceInfo.targetMonths}개월 내 순수 적립만으로는 달성이 어렵습니다.</strong> 현재 결손율에 맞춰 월 가용 예산 내 비례 배분 수치를 제안합니다.</>
-                                            ) : (
-                                                <>예산 제약으로 <strong>{calculation.rebalanceInfo.targetMonths}개월 내 달성이 어렵습니다.</strong> (월 필요: {formatNumber(Math.round(calculation.rebalanceInfo.monthlyNeeded ?? 0), displayMode)}만원 / 가용: {formatNumber(calculation.rebalanceInfo.disposableIncome ?? 0, displayMode)}만원). 결손율에 따라 비례 배분된 수치를 제안합니다.</>
-                                            )}
-                                        </span>
-                                    ) : (
-                                        <span>
-                                            현재 월 가용 예산(월 {formatNumber(calculation.rebalanceInfo.disposableIncome ?? 0, displayMode)}만원)으로 <strong>{calculation.rebalanceInfo.targetMonths}개월 내 목표 비중 달성이 가능합니다.</strong> (월 권장 총 납입: {formatNumber(Math.round(calculation.rebalanceInfo.monthlyNeeded ?? 0), displayMode)}만원)
-                                        </span>
-                                    )}
-                                </div>
+                        {/* 5. 트렌디 1행 섹터 배분 리스트 + 인라인 세부 아코디언 */}
+                        <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900/60 divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
+                            {/* 마이크로 컬럼 헤더 (데스크탑) */}
+                            <div className="hidden md:flex items-center gap-4 px-4 py-2 bg-slate-50/80 dark:bg-slate-800/40 text-[10px] font-bold text-slate-400 dark:text-slate-500 tracking-wider uppercase select-none">
+                                <div className="w-[155px] shrink-0">섹터</div>
+                                <div className="flex-1 min-w-[140px] max-w-[280px]">현재 vs 목표</div>
+                                <div className="w-[215px] shrink-0">목표 비중 설정</div>
+                                <div className="w-[112px] shrink-0 text-right ml-auto">월 권장 배분</div>
                             </div>
-                        )}
 
-                        {/* 6. 섹터별 카드 그리드 */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                             {validSectors.map(sectorKey => {
                                 const currentValue = rebalancingTargets[sectorKey] ?? defaultPct;
                                 const actualValue = currentSectorTotals[sectorKey]?.percentage || 0;
@@ -9090,193 +9092,197 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                 const totalItemWeight = sectorAssets.reduce((sum, a) => sum + (currentItemTargets[a.id] ?? Math.round(100 / sectorAssets.length)), 0);
                                 const gap = currentValue - actualValue;
                                 const secTheme = sectorThemeMap[sectorKey] || { color: '#6366F1', label: sectorKey };
+                                const sectorRecAmt = Math.round(calculation.rebalanceInfo?.recs?.[sectorKey] || 0);
 
                                 return (
-                                    <div 
-                                        key={sectorKey} 
-                                        className={`rounded-2xl p-4 transition-all duration-200 relative border flex flex-col justify-between select-none ${
-                                            isEditing 
-                                                ? 'bg-blue-50/40 dark:bg-slate-800 border-blue-400 dark:border-blue-500 shadow-md ring-2 ring-blue-400/20 z-20' 
-                                                : 'bg-white dark:bg-slate-800/80 border-slate-200/80 dark:border-slate-700/70 hover:border-blue-300 dark:hover:border-blue-500 hover:shadow-md cursor-pointer group'
-                                        }`} 
-                                        onClick={() => {
-                                            if (!isEditing) setEditingRebalanceSector(sectorKey);
-                                        }}
-                                    >
-                                        {!isEditing ? (
-                                            <div className="space-y-3.5">
-                                                <div className="flex justify-between items-start">
-                                                    <div className="flex items-center gap-2">
-                                                        {renderMinimalSectorIcon(sectorKey, secTheme.color)}
-                                                        <div>
-                                                            <h4 className="font-black text-slate-800 dark:text-slate-100 text-sm">
-                                                                {sectorInfo[sectorKey]?.name || secTheme.label}
-                                                            </h4>
-                                                            <div className="text-[10px] text-slate-400 dark:text-slate-500 font-medium">
-                                                                {sectorAssets.length}개 보유 항목
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                    <button
-                                                        type="button"
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            setEditingRebalanceSector(sectorKey);
-                                                        }}
-                                                        className="text-[10px] font-bold px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-700/80 text-slate-500 group-hover:text-indigo-600 group-hover:bg-indigo-50 dark:group-hover:bg-indigo-950/50 flex items-center gap-1 transition-all cursor-pointer"
-                                                        title="클릭하여 세부 종목별 목표 비중 설정"
-                                                    >
-                                                        <span>세부설정</span>
-                                                        <span className="text-xs group-hover:rotate-180 transition-transform duration-300">↻</span>
-                                                    </button>
-                                                </div>
-                                                
-                                                {/* 실제 비중 vs 목표 비중 듀얼 게이지 & Gap 표시 */}
-                                                <div className="space-y-1.5 pt-1">
-                                                    <div className="flex justify-between items-center text-[11px] font-bold">
-                                                        <span className="text-slate-500 dark:text-slate-400">
-                                                            현재 <strong className="font-mono text-slate-800 dark:text-slate-200">{actualValue.toFixed(1)}%</strong>
-                                                        </span>
-                                                        <span className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
-                                                            Math.abs(gap) < 0.5 
-                                                                ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400 border border-emerald-200/60' 
-                                                                : gap > 0 
-                                                                    ? 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-400 border border-indigo-200/60' 
-                                                                    : 'bg-orange-50 text-orange-600 dark:bg-orange-950/50 dark:text-orange-400 border border-orange-200/60'
-                                                        }`}>
-                                                            {Math.abs(gap) < 0.5 ? '✓ 균형 유지' : `${gap > 0 ? '+' : ''}${gap.toFixed(1)}% ${gap > 0 ? '확대 필요' : '축소 필요'}`}
-                                                        </span>
-                                                    </div>
-                                                    <div className="h-2.5 w-full bg-slate-100 dark:bg-slate-700/80 rounded-full overflow-hidden flex relative shadow-inner">
-                                                        {/* 실제 현재 비중 게이지 */}
-                                                        <div 
-                                                            className="h-full rounded-full transition-all duration-500" 
-                                                            style={{ width: `${Math.min(100, Math.max(0, actualValue))}%`, backgroundColor: secTheme.color }}
-                                                        />
-                                                        {/* 목표 비중 핀 마커 */}
-                                                        <div 
-                                                            className="absolute top-0 bottom-0 w-1.5 bg-amber-500 shadow-[0_0_6px_rgba(245,158,11,0.9)] rounded-full transition-all duration-500 -ml-0.5" 
-                                                            style={{ left: `${Math.min(99, Math.max(0, currentValue))}%` }}
-                                                            title={`목표: ${currentValue}%`}
-                                                        />
-                                                    </div>
-                                                </div>
-
-                                                {/* 목표 비중 인라인 조정 인풋 & 스테퍼 */}
-                                                <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-700/50" onClick={(e) => e.stopPropagation()}>
-                                                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                                                        목표 비중
+                                    <div key={sectorKey} className="transition-colors">
+                                        {/* 1행 섹터 로우 */}
+                                        <div
+                                            onClick={() => setEditingRebalanceSector(isEditing ? null : sectorKey)}
+                                            className={`px-3.5 sm:px-4 py-2.5 flex flex-wrap md:flex-nowrap items-center gap-x-4 gap-y-2 cursor-pointer select-none transition-colors ${
+                                                isEditing
+                                                    ? 'bg-slate-50/90 dark:bg-slate-800/60'
+                                                    : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/35'
+                                            }`}
+                                        >
+                                            {/* 좌측: 컬러 인디케이터 + 아이콘 + 섹터명 + 보유수 */}
+                                            <div className="flex items-center gap-2.5 w-[135px] sm:w-[155px] shrink-0 min-w-0">
+                                                <span
+                                                    className="w-1 h-5 rounded-full shrink-0"
+                                                    style={{ backgroundColor: secTheme.color }}
+                                                />
+                                                {renderMinimalSectorIcon(sectorKey, secTheme.color)}
+                                                <div className="min-w-0 flex items-center gap-1.5">
+                                                    <span className="font-bold text-slate-900 dark:text-white text-xs sm:text-[13px] truncate">
+                                                        {sectorInfo[sectorKey]?.name || secTheme.label}
                                                     </span>
-                                                    <div className="flex items-center gap-1">
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setRebalancingTargets(prev => ({ ...prev, [sectorKey]: Math.max(0, currentValue - 1) }))}
-                                                            className="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-600 font-bold flex items-center justify-center text-xs transition-colors cursor-pointer"
-                                                            title="1% 감소"
-                                                        >
-                                                            -
-                                                        </button>
-                                                        <input 
-                                                            type="number" 
-                                                            min="0" 
-                                                            max="100" 
-                                                            className="w-14 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-1 text-sm bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white font-mono font-black text-right focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none transition-all" 
-                                                            value={currentValue} 
-                                                            onChange={(e) => setRebalancingTargets(prev => ({ ...prev, [sectorKey]: Number(e.target.value) }))} 
-                                                        />
-                                                        <span className="text-xs font-bold text-slate-400">%</span>
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => setRebalancingTargets(prev => ({ ...prev, [sectorKey]: Math.min(100, currentValue + 1) }))}
-                                                            className="w-6 h-6 rounded-lg bg-slate-100 dark:bg-slate-700 text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-600 font-bold flex items-center justify-center text-xs transition-colors cursor-pointer"
-                                                            title="1% 증가"
-                                                        >
-                                                            +
-                                                        </button>
-                                                    </div>
-                                                </div>
-
-                                                {/* 하단 카드 회전 유도 힌트 */}
-                                                <div className="text-[10px] text-indigo-600/80 dark:text-indigo-400/80 font-bold text-center pt-1.5 flex items-center justify-center gap-1">
-                                                    <span>클릭하여 세부 종목별 설정</span>
-                                                    <span className="group-hover:rotate-180 transition-transform duration-300">↻</span>
+                                                    <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500 shrink-0">
+                                                        {sectorAssets.length}
+                                                    </span>
                                                 </div>
                                             </div>
-                                        ) : (
-                                            // [Back Side] 항목별 비중 설정 (Flip Effect Content)
-                                            <div className="animate-flip h-full flex flex-col justify-between space-y-3" onClick={(e) => e.stopPropagation()}>
-                                                {/* 백사이드 헤더 */}
-                                                <div className="flex justify-between items-center pb-2 border-b border-indigo-100 dark:border-slate-700">
-                                                    <div className="flex items-center gap-2 min-w-0">
-                                                        {renderMinimalSectorIcon(sectorKey, secTheme.color)}
-                                                        <h4 className="text-xs font-black text-slate-900 dark:text-white truncate">
-                                                            {sectorInfo[sectorKey]?.name} 세부 종목
-                                                        </h4>
-                                                    </div>
-                                                    <div className="flex items-center gap-1.5 shrink-0">
-                                                        {sectorAssets.length > 1 && (
-                                                            <button 
-                                                                type="button"
-                                                                onClick={() => handleEvenSplitItems(sectorAssets)}
-                                                                className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:bg-indigo-50 hover:text-indigo-600 transition-colors cursor-pointer"
-                                                                title="100% 균등 배분"
-                                                            >
-                                                                1/N
-                                                            </button>
-                                                        )}
-                                                        <button 
-                                                            type="button"
-                                                            onClick={() => setEditingRebalanceSector(null)} 
-                                                            className="text-xs font-black bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 rounded-xl shadow-xs transition-all active:scale-95 flex items-center gap-1 cursor-pointer"
-                                                        >
-                                                            <span>✓</span> 완료
-                                                        </button>
-                                                    </div>
-                                                </div>
 
-                                                {/* 세부 항목 리스트 */}
-                                                <div className="flex-1 overflow-y-auto max-h-[190px] custom-scrollbar space-y-2 pr-1">
-                                                    {sectorAssets.length > 0 ? sectorAssets.map(asset => (
-                                                        <div key={asset.id} className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/60 shadow-2xs flex items-center justify-between gap-2">
-                                                            <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate flex-1" title={asset.name}>
-                                                                {asset.name}
-                                                            </span>
-                                                            <div className="flex items-center gap-1 shrink-0 w-20 justify-end">
-                                                                <input 
-                                                                    type="number" 
-                                                                    min="0"
-                                                                    max="100"
-                                                                    className="w-14 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-0.5 text-xs font-mono font-bold text-right bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 outline-none" 
-                                                                    value={currentItemTargets[asset.id] ?? Math.round(100 / sectorAssets.length)}
-                                                                    onChange={(e) => setItemTargets(prev => ({ ...prev, [asset.id]: Number(e.target.value) }))}
-                                                                />
-                                                                <span className="text-[11px] font-bold text-slate-400">%</span>
-                                                            </div>
-                                                        </div>
-                                                    )) : (
-                                                        <div className="text-xs text-slate-400 text-center py-6">등록된 보유 항목이 없습니다</div>
-                                                    )}
+                                            {/* 중앙-좌: 현재% + 슬림 듀얼 트랙 + 편차 뱃지 */}
+                                            <div className="hidden sm:flex items-center gap-2.5 flex-1 min-w-[140px] max-w-[280px]">
+                                                <span className="w-10 text-right text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                                                    {actualValue.toFixed(1)}%
+                                                </span>
+                                                <div className="flex-1 h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden relative">
+                                                    <div
+                                                        className="h-full rounded-full transition-all duration-300"
+                                                        style={{ width: `${Math.min(100, Math.max(0, actualValue))}%`, backgroundColor: secTheme.color }}
+                                                    />
+                                                    <div
+                                                        className="absolute top-0 bottom-0 w-0.5 bg-slate-900 dark:bg-white transition-all duration-300"
+                                                        style={{ left: `${Math.min(99, Math.max(1, currentValue))}%` }}
+                                                        title={`목표: ${currentValue}%`}
+                                                    />
                                                 </div>
+                                                <span className={`w-[50px] text-center py-0.5 rounded text-[10px] font-mono font-bold tabular-nums shrink-0 ${
+                                                    Math.abs(gap) < 0.5
+                                                        ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-400'
+                                                        : gap > 0
+                                                            ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400'
+                                                            : 'bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-400'
+                                                }`}>
+                                                    {Math.abs(gap) < 0.5 ? '균형' : `${gap > 0 ? '+' : ''}${gap.toFixed(1)}%`}
+                                                </span>
+                                            </div>
 
-                                                {/* 백사이드 푸터 (합계 및 100% 맞춤 버튼) */}
-                                                <div className="pt-2 border-t border-indigo-100 dark:border-slate-700 flex justify-between items-center text-xs font-bold">
-                                                    <span className="text-slate-500 dark:text-slate-400">항목 합계</span>
+                                            {/* 중앙-우: 직관 슬라이더 + 인라인 % 입력 */}
+                                            <div
+                                                className="flex items-center gap-2.5 flex-1 md:flex-none md:w-[215px] shrink-0"
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                <input
+                                                    type="range"
+                                                    min="0"
+                                                    max="100"
+                                                    value={currentValue}
+                                                    onChange={(e) => setRebalancingTargets(prev => ({ ...prev, [sectorKey]: Number(e.target.value) }))}
+                                                    className="flex-1 h-1.5 rounded-full cursor-pointer"
+                                                    style={{ accentColor: secTheme.color }}
+                                                />
+                                                <div className="w-[62px] flex items-center justify-end gap-0.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 rounded-lg px-2 py-1 focus-within:border-blue-500 focus-within:ring-1 focus-within:ring-blue-500/30 shrink-0">
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        max="100"
+                                                        className="w-9 bg-transparent text-xs text-slate-900 dark:text-white font-mono font-black text-right outline-none tabular-nums"
+                                                        value={currentValue}
+                                                        onChange={(e) => setRebalancingTargets(prev => ({ ...prev, [sectorKey]: Number(e.target.value) }))}
+                                                    />
+                                                    <span className="text-[10px] font-bold text-slate-400">%</span>
+                                                </div>
+                                            </div>
+
+                                            {/* 우측: 월 권장액 + 아코디언 토글 쉐브론 */}
+                                            <div className="flex items-center justify-end gap-2 w-[96px] sm:w-[112px] shrink-0 ml-auto">
+                                                {sectorRecAmt > 0 ? (
+                                                    <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 tabular-nums">
+                                                        +{formatNumber(sectorRecAmt, displayMode)}만
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-[11px] font-mono text-slate-300 dark:text-slate-600 tabular-nums">—</span>
+                                                )}
+                                                <svg
+                                                    className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                                                        isEditing ? 'rotate-180 text-blue-600 dark:text-blue-400' : 'text-slate-400'
+                                                    }`}
+                                                    fill="none"
+                                                    viewBox="0 0 24 24"
+                                                    stroke="currentColor"
+                                                    strokeWidth={2}
+                                                >
+                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                                                </svg>
+                                            </div>
+                                        </div>
+
+                                        {/* 인라인 아코디언: 세부 종목 비중 */}
+                                        {isEditing && (
+                                            <div
+                                                className="bg-slate-50/70 dark:bg-slate-800/35 px-4 sm:px-6 py-3 border-t border-slate-100 dark:border-slate-800/80 space-y-2.5"
+                                                onClick={(e) => e.stopPropagation()}
+                                            >
+                                                <div className="flex items-center justify-between gap-2">
                                                     <div className="flex items-center gap-2">
-                                                        <span className={`font-mono font-black ${totalItemWeight === 100 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}`}>
+                                                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                                                            세부 종목 비중
+                                                        </span>
+                                                        <span className={`text-[11px] font-mono font-black tabular-nums ${
+                                                            totalItemWeight === 100 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'
+                                                        }`}>
                                                             {totalItemWeight}%
                                                         </span>
+                                                    </div>
+                                                    <div className="flex items-center gap-1.5">
+                                                        {sectorAssets.length > 1 && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleEvenSplitItems(sectorAssets)}
+                                                                className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600 transition-colors cursor-pointer"
+                                                            >
+                                                                1/N 균등
+                                                            </button>
+                                                        )}
                                                         {totalItemWeight !== 100 && sectorAssets.length > 0 && (
                                                             <button
                                                                 type="button"
                                                                 onClick={() => handleNormalizeItems(sectorAssets)}
-                                                                className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500 text-white hover:bg-amber-600 transition-colors shadow-2xs cursor-pointer"
-                                                                title="항목 비중 100%로 맞춤"
+                                                                className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500 hover:bg-amber-600 text-white transition-colors cursor-pointer"
                                                             >
                                                                 100% 맞춤
                                                             </button>
                                                         )}
                                                     </div>
                                                 </div>
+
+                                                {sectorAssets.length > 0 ? (
+                                                    <div className="space-y-1.5">
+                                                        {sectorAssets.map(asset => {
+                                                            const itemWeight = currentItemTargets[asset.id] ?? Math.round(100 / sectorAssets.length);
+                                                            const itemRecAmt = sectorRecAmt > 0 && totalItemWeight > 0
+                                                                ? Math.round(sectorRecAmt * (itemWeight / totalItemWeight))
+                                                                : 0;
+                                                            return (
+                                                                <div
+                                                                    key={asset.id}
+                                                                    className="flex items-center gap-3 px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-700/60"
+                                                                >
+                                                                    <span className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate flex-1 min-w-0" title={asset.name}>
+                                                                        {asset.name}
+                                                                    </span>
+                                                                    <input
+                                                                        type="range"
+                                                                        min="0"
+                                                                        max="100"
+                                                                        value={itemWeight}
+                                                                        onChange={(e) => setItemTargets(prev => ({ ...prev, [asset.id]: Number(e.target.value) }))}
+                                                                        className="hidden sm:block w-28 h-1 rounded-full cursor-pointer"
+                                                                        style={{ accentColor: secTheme.color }}
+                                                                    />
+                                                                    <div className="w-[58px] flex items-center justify-end gap-0.5 bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-md px-1.5 py-0.5 shrink-0">
+                                                                        <input
+                                                                            type="number"
+                                                                            min="0"
+                                                                            max="100"
+                                                                            className="w-8 bg-transparent text-xs font-mono font-bold text-right text-slate-900 dark:text-white outline-none tabular-nums"
+                                                                            value={itemWeight}
+                                                                            onChange={(e) => setItemTargets(prev => ({ ...prev, [asset.id]: Number(e.target.value) }))}
+                                                                        />
+                                                                        <span className="text-[10px] font-bold text-slate-400">%</span>
+                                                                    </div>
+                                                                    <span className="w-[72px] text-right text-[11px] font-mono font-semibold text-blue-600 dark:text-blue-400 tabular-nums shrink-0">
+                                                                        {itemRecAmt > 0 ? `+${formatNumber(itemRecAmt, displayMode)}만` : '—'}
+                                                                    </span>
+                                                                </div>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                ) : (
+                                                    <div className="text-xs text-slate-400 py-2">등록된 보유 항목이 없습니다.</div>
+                                                )}
                                             </div>
                                         )}
                                     </div>
@@ -9438,6 +9444,31 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                         <span>표</span>
                                     </button>
                                 </div>
+
+                                {/* [신규] 카드 모드 전용: 일괄 균등 크기(밀도) 조절 (DB 동기화) */}
+                                {assetViewMode === 'card' && (
+                                    <div className="hidden sm:flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700 text-[11px] font-bold">
+                                        {[
+                                            { id: 'wide', label: '크게', title: '넓은 카드 (2~3열)' },
+                                            { id: 'normal', label: '보통', title: '표준 카드 (3~4열)' },
+                                            { id: 'compact', label: '작게', title: '촘촘한 카드 (4~5열)' }
+                                        ].map(opt => (
+                                            <button
+                                                key={opt.id}
+                                                type="button"
+                                                onClick={() => setCardDensity(opt.id)}
+                                                title={opt.title}
+                                                className={`px-2 py-1 rounded-lg transition-all cursor-pointer ${
+                                                    cardDensity === opt.id
+                                                        ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-2xs'
+                                                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                                }`}
+                                            >
+                                                {opt.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
 
                                 <button
                                     type="button"
@@ -10169,8 +10200,14 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
                                     {/* Body */}
                                     {!hiddenSectors[sectorKey] && (
                                         <div className="p-3 sm:p-4 bg-slate-50/40 dark:bg-slate-950/30">
-                                            {/* 컴팩트 카드 3~4열 그리드 */}
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3">
+                                            {/* 균등 카드 그리드 (일괄 밀도 조절, DB 동기화) */}
+                                            <div className={`grid gap-3 ${
+                                                cardDensity === 'wide'
+                                                    ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 2xl:grid-cols-3'
+                                                    : cardDensity === 'compact'
+                                                        ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-5'
+                                                        : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4'
+                                            }`}>
                                                 {filteredEntries.map(({ asset, idx }) => {
                                                     const itemRec = calculation.rebalanceInfo?.itemRecs?.[asset.id] || 0;
                                                     const assetKey = asset.id || `${sectorKey}-${idx}`;

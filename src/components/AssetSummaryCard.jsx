@@ -12,6 +12,8 @@ const AssetSummaryCard = (props) => {
 
     const [isSettingsExpanded, setIsSettingsExpanded] = useState(false);
     const [isPlaying, setIsPlaying] = useState(false);
+    const [hoveredBarGroup, setHoveredBarGroup] = useState(null);
+    const [pinnedBarGroup, setPinnedBarGroup] = useState(null);
 
     React.useEffect(() => {
         let interval;
@@ -62,18 +64,50 @@ const AssetSummaryCard = (props) => {
 
     const growthPct = calculation.currentGross > 0 ? (calculation.growth / calculation.currentGross * 100) : 0;
 
-    // 4대 자산군 집계 (1줄 가로 누적 비율 바용)
-    const cashTotal = (currentSectorTotals?.deposit?.amount || 0) + (currentSectorTotals?.savings?.amount || 0);
-    const investTotal = (currentSectorTotals?.investment?.amount || 0) + (currentSectorTotals?.pension?.amount || 0);
-    const realTotal = (currentSectorTotals?.realestate?.amount || 0) + (currentSectorTotals?.car?.amount || 0);
-    const miscTotal = currentSectorTotals?.misc?.amount || 0;
-    const grossSumForBar = Math.max(1, cashTotal + investTotal + realTotal + miscTotal);
-    const barSegments = [
-        { key: 'cash', label: '현금 / 저축', amount: cashTotal, pct: (cashTotal / grossSumForBar) * 100, color: '#10b981' },
-        { key: 'invest', label: '투자 / 연금', amount: investTotal, pct: (investTotal / grossSumForBar) * 100, color: '#3b82f6' },
-        { key: 'real', label: '실물 / 대체', amount: realTotal, pct: (realTotal / grossSumForBar) * 100, color: '#f59e0b' },
-        { key: 'misc', label: '기타 자산', amount: miscTotal, pct: (miscTotal / grossSumForBar) * 100, color: '#6366f1' }
-    ].filter(s => s.amount > 0);
+    // 전 앱 통일 섹터 컬러 기준 7대 자산 섹터 집계 + 섹터 내 개별 계좌 드릴다운
+    const sectorPalette = [
+        { key: 'deposit', label: '입출금', color: '#3b82f6', shades: ['#2563eb', '#3b82f6', '#60a5fa', '#93c5fd', '#1d4ed8'] },
+        { key: 'savings', label: '저축', color: '#10b981', shades: ['#059669', '#10b981', '#34d399', '#6ee7b7', '#047857'] },
+        { key: 'investment', label: '투자', color: '#f97316', shades: ['#ea580c', '#f97316', '#fb923c', '#fdba74', '#c2410c'] },
+        { key: 'pension', label: '연금', color: '#a855f7', shades: ['#9333ea', '#a855f7', '#c084fc', '#d8b4fe', '#7e22ce'] },
+        { key: 'realestate', label: '부동산', color: '#f59e0b', shades: ['#d97706', '#f59e0b', '#fbbf24', '#fcd34d', '#b45309'] },
+        { key: 'car', label: '자동차', color: '#06b6d4', shades: ['#0891b2', '#06b6d4', '#22d3ee', '#67e8f9', '#0e7490'] },
+        { key: 'misc', label: '기타', color: '#6366f1', shades: ['#4f46e5', '#6366f1', '#818cf8', '#a5b4fc', '#4338ca'] }
+    ];
+    const grossSumForBar = Math.max(
+        1,
+        sectorPalette.reduce((sum, s) => sum + Math.max(0, Number(currentSectorTotals?.[s.key]?.amount || 0)), 0)
+    );
+    const barSegments = sectorPalette
+        .map(sec => {
+            const amount = Math.max(0, Number(currentSectorTotals?.[sec.key]?.amount || 0));
+            const rawItems = (Array.isArray(assets?.[sec.key]) ? assets[sec.key] : [])
+                .map((item, idx) => ({
+                    id: item?.id || `${sec.key}-${idx}`,
+                    name: item?.name || '미지정 계좌',
+                    sectorLabel: sec.label,
+                    amount: Math.max(0, Number(item?.amount || 0))
+                }))
+                .filter(it => it.amount > 0)
+                .sort((a, b) => b.amount - a.amount);
+            const denom = Math.max(1, amount);
+            return {
+                key: sec.key,
+                label: sec.label,
+                amount,
+                pct: (amount / grossSumForBar) * 100,
+                color: sec.color,
+                items: rawItems.map((it, idx) => ({
+                    ...it,
+                    groupPct: (it.amount / denom) * 100,
+                    totalPct: (it.amount / grossSumForBar) * 100,
+                    shade: sec.shades[idx % sec.shades.length]
+                }))
+            };
+        })
+        .filter(s => s.amount > 0);
+    const activeBarGroupKey = hoveredBarGroup || pinnedBarGroup;
+    const activeBarSegment = barSegments.find(s => s.key === activeBarGroupKey) || null;
 
     const loanList = Array.isArray(assets?.loan) ? assets.loan : [];
     const totalLoanAmt = loanList.reduce((sum, l) => sum + Math.max(0, Number(l?.amount || 0)), 0);
@@ -253,29 +287,139 @@ const AssetSummaryCard = (props) => {
                 </div>
             </div>
 
-            {/* 1줄 가로 누적 자산 비중 바 */}
+            {/* 인터랙티브 드릴다운 누적 자산 비중 바 (호버/클릭 시 그룹 내 항목별 세부 비중 표시) */}
             {barSegments.length > 0 && (
-                <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40 space-y-2">
-                    <div className="w-full h-2 rounded-full overflow-hidden flex bg-slate-200 dark:bg-slate-800 gap-0.5">
-                        {barSegments.map(seg => (
-                            <div
-                                key={seg.key}
-                                style={{ width: `${Math.max(1.5, seg.pct)}%`, backgroundColor: seg.color }}
-                                className="h-full transition-all duration-500 first:rounded-l-full last:rounded-r-full"
-                                title={`${seg.label}: ${formatNumber(seg.amount, displayMode)}만원 (${formatPercent(seg.pct)}%)`}
-                            />
-                        ))}
+                <div
+                    className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/40 space-y-2"
+                    onMouseLeave={() => setHoveredBarGroup(null)}
+                >
+                    {/* 1단 메인 누적 바 (내부 계좌 슬라이스 미세 구분 포함) */}
+                    <div className="w-full h-2.5 rounded-full overflow-hidden flex bg-slate-200/80 dark:bg-slate-800 gap-1">
+                        {barSegments.map(seg => {
+                            const isDimmed = activeBarGroupKey && activeBarGroupKey !== seg.key;
+                            const isActive = activeBarGroupKey === seg.key;
+                            return (
+                                <div
+                                    key={seg.key}
+                                    onMouseEnter={() => setHoveredBarGroup(seg.key)}
+                                    onClick={() => setPinnedBarGroup(prev => prev === seg.key ? null : seg.key)}
+                                    style={{ width: `${Math.max(2, seg.pct)}%` }}
+                                    className={`h-full flex gap-[1px] cursor-pointer transition-all duration-200 first:rounded-l-full last:rounded-r-full overflow-hidden ${
+                                        isDimmed ? 'opacity-30' : 'opacity-100'
+                                    } ${isActive ? 'ring-1 ring-slate-900/20 dark:ring-white/30' : ''}`}
+                                    title={`${seg.label}: ${formatNumber(seg.amount, displayMode)}만원 (${formatPercent(seg.pct)}%) — 클릭하여 세부 구성 고정`}
+                                >
+                                    {seg.items.length > 0 ? (
+                                        seg.items.map(item => (
+                                            <div
+                                                key={item.id}
+                                                style={{ width: `${Math.max(4, item.groupPct)}%`, backgroundColor: item.shade }}
+                                                className="h-full transition-all duration-300"
+                                            />
+                                        ))
+                                    ) : (
+                                        <div style={{ backgroundColor: seg.color }} className="w-full h-full" />
+                                    )}
+                                </div>
+                            );
+                        })}
                     </div>
-                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px]">
-                        {barSegments.map(seg => (
-                            <div key={seg.key} className="flex items-center gap-1.5 tabular-nums">
-                                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: seg.color }} />
-                                <span className="text-slate-500 dark:text-slate-400 font-semibold">{seg.label}</span>
-                                <span className="font-black text-slate-800 dark:text-slate-200">{formatNumber(seg.amount, displayMode)}만</span>
-                                <span className="text-[10px] text-slate-400">({formatPercent(seg.pct)}%)</span>
+
+                    {/* 범례 (호버/클릭 연동) */}
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px]">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            {barSegments.map(seg => {
+                                const isActive = activeBarGroupKey === seg.key;
+                                const isPinned = pinnedBarGroup === seg.key;
+                                return (
+                                    <button
+                                        key={seg.key}
+                                        type="button"
+                                        onMouseEnter={() => setHoveredBarGroup(seg.key)}
+                                        onClick={() => setPinnedBarGroup(prev => prev === seg.key ? null : seg.key)}
+                                        className={`flex items-center gap-1.5 px-2 py-0.5 -mx-1 rounded-lg tabular-nums transition-all cursor-pointer ${
+                                            isActive
+                                                ? 'bg-white dark:bg-slate-800 shadow-2xs ring-1 ring-slate-200 dark:ring-slate-700'
+                                                : 'hover:bg-white/70 dark:hover:bg-slate-800/60'
+                                        }`}
+                                    >
+                                        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: seg.color }} />
+                                        <span className={`font-semibold ${isActive ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400'}`}>
+                                            {seg.label}
+                                        </span>
+                                        <span className="font-black text-slate-800 dark:text-slate-200">{formatNumber(seg.amount, displayMode)}만</span>
+                                        <span className="text-[10px] text-slate-400">({formatPercent(seg.pct)}%)</span>
+                                        {isPinned && <span className="w-1 h-1 rounded-full bg-blue-500" title="고정됨" />}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        <span className="hidden md:inline text-[10px] text-slate-400 select-none">
+                            {activeBarSegment ? '클릭 시 세부 구성 고정' : '막대/항목에 마우스를 올리면 세부 비중 표시'}
+                        </span>
+                    </div>
+
+                    {/* 2단 드릴다운 세부 비중 패널 (호버 또는 클릭 고정 시 표시) */}
+                    {activeBarSegment && activeBarSegment.items.length > 0 && (
+                        <div className="mt-1.5 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-2.5 animate-in fade-in duration-150">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: activeBarSegment.color }} />
+                                    <span className="text-xs font-black text-slate-900 dark:text-white">
+                                        {activeBarSegment.label} 세부 비중
+                                    </span>
+                                    <span className="text-[11px] font-mono font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+                                        {formatNumber(activeBarSegment.amount, displayMode)}만원 · 전체의 {formatPercent(activeBarSegment.pct)}%
+                                    </span>
+                                </div>
+                                {pinnedBarGroup && (
+                                    <button
+                                        type="button"
+                                        onClick={() => { setPinnedBarGroup(null); setHoveredBarGroup(null); }}
+                                        className="text-[10px] font-bold text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 px-1.5 py-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                    >
+                                        고정 해제 ✕
+                                    </button>
+                                )}
                             </div>
-                        ))}
-                    </div>
+
+                            {/* 그룹 내 100% 세부 분할 바 */}
+                            <div className="w-full h-2 rounded-full overflow-hidden flex bg-slate-100 dark:bg-slate-800 gap-0.5">
+                                {activeBarSegment.items.map(item => (
+                                    <div
+                                        key={item.id}
+                                        style={{ width: `${Math.max(2, item.groupPct)}%`, backgroundColor: item.shade }}
+                                        className="h-full first:rounded-l-full last:rounded-r-full transition-all duration-300"
+                                        title={`${item.name}: ${formatNumber(item.amount, displayMode)}만원 (그룹 내 ${formatPercent(item.groupPct)}% / 전체 ${formatPercent(item.totalPct)}%)`}
+                                    />
+                                ))}
+                            </div>
+
+                            {/* 그룹 내 개별 계좌 리스트 */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-1.5">
+                                {activeBarSegment.items.map(item => (
+                                    <div key={item.id} className="flex items-center justify-between gap-2 text-[11px] py-0.5">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                            <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: item.shade }} />
+                                            <span className="font-bold text-slate-700 dark:text-slate-200 truncate">{item.name}</span>
+                                            <span className="text-[9px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 px-1 py-0.2 rounded shrink-0">
+                                                {item.sectorLabel}
+                                            </span>
+                                        </div>
+                                        <div className="flex items-center gap-1.5 shrink-0 font-mono tabular-nums">
+                                            <span className="font-black text-slate-900 dark:text-white">{formatNumber(item.amount, displayMode)}만</span>
+                                            <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 w-10 text-right">
+                                                {formatPercent(item.groupPct)}%
+                                            </span>
+                                            <span className="text-[9px] text-slate-400 hidden sm:inline">
+                                                (전체 {formatPercent(item.totalPct)}%)
+                                            </span>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                 </div>
             )}
 

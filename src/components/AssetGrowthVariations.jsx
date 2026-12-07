@@ -172,11 +172,11 @@ export const AssetGrowthModernView = ({
         deposit: '#3b82f6',
         savings: '#10b981',
         investment: '#f97316',
-        pension: '#8b5cf6',
+        pension: '#a855f7',
         realestate: '#f59e0b',
         car: '#06b6d4',
         loan: '#f43f5e',
-        misc: '#64748b'
+        misc: '#6366f1'
     };
 
     const renderSectorSvg = (sectorKey, color) => {
