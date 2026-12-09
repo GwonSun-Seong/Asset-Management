@@ -10,8 +10,11 @@
  */
 export async function compressImageToWebP(file, maxWidth = 1200, quality = 0.8) {
     return new Promise((resolve, reject) => {
-        if (!file || !file.type.startsWith('image/')) {
-            return reject(new Error('이미지 파일만 업로드할 수 있습니다.'));
+        if (!file || !file.type.startsWith('image/') || file.type === 'image/svg+xml') {
+            return reject(new Error('JPG, PNG, WebP, GIF 이미지 파일만 업로드할 수 있습니다.'));
+        }
+        if (file.size > 15 * 1024 * 1024) {
+            return reject(new Error('원본 파일 크기는 15MB를 초과할 수 없습니다.'));
         }
 
         const reader = new FileReader();

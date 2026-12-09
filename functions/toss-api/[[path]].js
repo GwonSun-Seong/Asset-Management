@@ -1,14 +1,60 @@
+function isAllowedOrigin(origin, requestUrl, env) {
+  if (!origin) return true; // 동일 서버/네이티브 요청 등 Origin 미포함 요청 허용
+  try {
+    const originUrl = new URL(origin);
+    // 원칙상 프로덕션 엣지 프록시에서는 localhost / 127.0.0.1 전면 차단
+    if (originUrl.hostname === 'localhost' || originUrl.hostname === '127.0.0.1') {
+      return false;
+    }
+    if (origin === requestUrl.origin) return true;
+    const extra = String(env?.ALLOWED_ORIGINS || '')
+      .split(',')
+      .map(s => s.trim())
+      .filter(Boolean);
+    return extra.includes(origin);
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedTossPath(targetPath) {
+  if (targetPath === '/api/push-notice') return true;
+  const allowedPrefixes = [
+    '/oauth2/token',
+    '/api/v1/prices',
+    '/api/v1/exchange-rate',
+    '/api/v1/candles',
+    '/api/v1/market-calendar'
+  ];
+  return allowedPrefixes.some(prefix => targetPath === prefix || targetPath.startsWith(`${prefix}/`) || targetPath.startsWith(`${prefix}?`));
+}
+
 export async function onRequest(context) {
   const { request } = context;
   const url = new URL(request.url);
+  const origin = request.headers.get('origin') || '';
+  const originAllowed = isAllowedOrigin(origin, url, context.env);
+  const corsHeaders = originAllowed && origin
+    ? {
+        'Access-Control-Allow-Origin': origin,
+        'Vary': 'Origin'
+      }
+    : {};
+
+  if (!originAllowed) {
+    return new Response(JSON.stringify({ error: 'Origin not allowed' }), {
+      status: 403,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  }
 
   if (request.method === 'OPTIONS') {
     return new Response(null, {
       status: 204,
       headers: {
-        'Access-Control-Allow-Origin': '*',
+        ...corsHeaders,
         'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': '*',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, Accept',
         'Access-Control-Max-Age': '86400'
       }
     });
@@ -18,7 +64,14 @@ export async function onRequest(context) {
   if (!targetPath.startsWith('/') || targetPath.startsWith('//')) {
     return new Response(JSON.stringify({ error: 'Invalid request path' }), {
       status: 400,
-      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
+      headers: { 'Content-Type': 'application/json', ...corsHeaders }
+    });
+  }
+
+  if (!isAllowedTossPath(targetPath)) {
+    return new Response(JSON.stringify({ error: 'Endpoint not allowed' }), {
+      status: 403,
+      headers: { 'Content-Type': 'application/json', ...corsHeaders }
     });
   }
 
@@ -143,16 +196,21 @@ export async function onRequest(context) {
     const response = await fetch(targetUrl, fetchOptions);
     const newResponse = new Response(response.body, response);
     newResponse.headers.delete('www-authenticate');
-    newResponse.headers.set('Access-Control-Allow-Origin', '*');
+    if (corsHeaders['Access-Control-Allow-Origin']) {
+      newResponse.headers.set('Access-Control-Allow-Origin', corsHeaders['Access-Control-Allow-Origin']);
+      newResponse.headers.set('Vary', 'Origin');
+    } else {
+      newResponse.headers.delete('Access-Control-Allow-Origin');
+    }
     newResponse.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    newResponse.headers.set('Access-Control-Allow-Headers', '*');
+    newResponse.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, Accept');
     return newResponse;
   } catch (error) {
     return new Response(JSON.stringify({ error: 'Upstream proxy request failed' }), {
       status: 502,
       headers: {
         'Content-Type': 'application/json',
-        'Access-Control-Allow-Origin': '*'
+        ...corsHeaders
       }
     });
   }
