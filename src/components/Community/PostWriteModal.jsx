@@ -14,7 +14,8 @@ export default function PostWriteModal({
     isAdmin = false,
     currentAppData = null,
     currentCalculation = null,
-    supabase = null
+    supabase = null,
+    onUpdateAppDataField = null
 }) {
     if (!isOpen) return null;
 
@@ -58,6 +59,9 @@ const DEFAULT_SNAPSHOT_PREFS = {
 };
 
 const getSavedSnapshotPrefs = () => {
+    if (currentAppData?.communitySnapshotPrefs && typeof currentAppData.communitySnapshotPrefs === 'object') {
+        return { ...DEFAULT_SNAPSHOT_PREFS, ...currentAppData.communitySnapshotPrefs };
+    }
     try {
         const saved = localStorage.getItem(SNAPSHOT_PREFS_KEY);
         if (saved) {
@@ -161,6 +165,9 @@ const getSavedSnapshotPrefs = () => {
     const updateSnapshotPrefs = (updater) => {
         setSnapshotPrefs(prev => {
             const next = typeof updater === 'function' ? updater(prev) : { ...prev, ...updater };
+            if (onUpdateAppDataField) {
+                onUpdateAppDataField('communitySnapshotPrefs', next);
+            }
             try {
                 localStorage.setItem(SNAPSHOT_PREFS_KEY, JSON.stringify(next));
             } catch (e) {}

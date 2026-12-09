@@ -6,8 +6,6 @@ import CryptoJS from 'crypto-js';
 import pako from 'pako';
 import Hammer from 'hammerjs';
 import { driver } from 'driver.js';
-import html2canvas from 'html2canvas';
-import { jsPDF } from 'jspdf';
 import { createClient } from '@supabase/supabase-js';
 
 // Import driver.css
@@ -35,8 +33,6 @@ window.CryptoJS = CryptoJS;
 window.pako = pako;
 window.Hammer = Hammer;
 window.driver = { js: { driver } };
-window.html2canvas = html2canvas;
-window.jspdf = { jsPDF };
 window.supabase = { createClient };
 window.Chart = Chart;
 window.ChartDataLabels = ChartDataLabels;
@@ -45,8 +41,7 @@ window.ChartDataLabels = ChartDataLabels;
 import './config.js';
 import './defaultData.js';
 import './utils.js';
-import './modals.jsx';
-import './game.jsx';
+import './coreUi.jsx';
 import AssetDashboard from './App.jsx';
 
 // PWA 서비스 워커 등록

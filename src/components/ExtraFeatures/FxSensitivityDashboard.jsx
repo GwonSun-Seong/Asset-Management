@@ -68,7 +68,8 @@ function detectInitialFxExposure(item, accountName = '') {
 
 export default function FxSensitivityDashboard({
     currentAppData = null,
-    currentCalculation = null
+    currentCalculation = null,
+    displayMode = 'won'
 }) {
     // 현재 실시간 원/달러 환율 가져오기
     const baseUsdKrw = useMemo(() => {
@@ -256,6 +257,7 @@ export default function FxSensitivityDashboard({
     };
 
     const formatManWon = (val) => {
+        if (displayMode === 'percent') return '***';
         const num = Math.round(Number(val) || 0);
         if (Math.abs(num) >= 10000) {
             const eok = Math.floor(Math.abs(num) / 10000);

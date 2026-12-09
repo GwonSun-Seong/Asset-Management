@@ -2060,16 +2060,26 @@ const calculateCapitalIncomeFlow = (projections, currentAssets, monthlyExpense) 
     return { flows, goldenCross };
 };
 
-// [추가] PDF 내보내기 기능 (html2canvas + jsPDF)
+// [추가] PDF 내보내기 기능 (html2canvas + jsPDF 동적 지연 로딩으로 초기 번들 -550kB 절감)
 const exportDashboardToPDF = async (addToast, darkMode, fileName) => {
     if (!window.html2canvas || !window.jspdf) {
-        alert('PDF 생성 라이브러리(html2canvas, jspdf)가 로드되지 않았습니다.');
-        return;
+        try {
+            if (addToast) addToast('PDF 생성 모듈을 불러오는 중입니다...', 'info');
+            const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+                import('html2canvas'),
+                import('jspdf')
+            ]);
+            window.html2canvas = html2canvas;
+            window.jspdf = { jsPDF };
+        } catch (err) {
+            alert('PDF 생성 라이브러리(html2canvas, jspdf)를 불러오지 못했습니다.');
+            return;
+        }
     }
 
-    const element = document.getElementById('dashboard-content');
+    const element = document.getElementById('main-dashboard-panel') || document.getElementById('dashboard-content');
     if (!element) {
-        alert('출력할 대시보드 영역(ID: dashboard-content)을 찾을 수 없습니다.');
+        alert('출력할 대시보드 영역을 찾을 수 없습니다.');
         return;
     }
 
@@ -2094,52 +2104,81 @@ const exportDashboardToPDF = async (addToast, darkMode, fileName) => {
 
     let clone = null;
     try {
-        // 1. 복제 및 스타일 설정 (화면 밖에서 실제 크기로 렌더링)
+        // 1. 데스크탑 카드 비율과 가독성을 모두 살리는 고정 리포트 폭(1340px)으로 복제
+        const reportWidth = 1340;
         clone = element.cloneNode(true);
         clone.id = 'dashboard-clone-for-pdf';
         Object.assign(clone.style, {
             position: 'fixed',
-            top: '-9999px',
-            left: '0',
-            width: `${element.offsetWidth || 1200}px`,
+            top: '0',
+            left: '-10000px',
+            width: `${reportWidth}px`,
+            maxWidth: `${reportWidth}px`,
+            minWidth: `${reportWidth}px`,
+            padding: '24px',
+            margin: '0',
             zIndex: '-9999',
-            backgroundColor: darkMode ? '#1f2937' : '#ffffff'
+            backgroundColor: darkMode ? '#0f172a' : '#ffffff',
+            boxSizing: 'border-box'
         });
         document.body.appendChild(clone);
 
-        // 2. 차트(Canvas) 이미지 복사 및 0x0 비정상 캔버스 안전 정제
+        // 2. 차트(Canvas) 이미지 복사 (html2canvas는 object-fit:contain을 무시하므로 비율 유지 px 치수로 직접 지정)
         const originalCanvases = element.querySelectorAll('canvas');
         const clonedCanvases = clone.querySelectorAll('canvas');
         originalCanvases.forEach((orig, i) => {
             const cloned = clonedCanvases[i];
             if (!cloned) return;
 
-            // 원본 캔버스 크기가 0이거나 미렌더링 상태인 경우 clone 트리에서 안전하게 제거
             if (!orig || orig.width === 0 || orig.height === 0 || orig.offsetWidth === 0 || orig.offsetHeight === 0) {
                 if (cloned.parentNode) cloned.parentNode.removeChild(cloned);
                 return;
             }
 
             try {
-                cloned.width = orig.width;
-                cloned.height = orig.height;
-                const ctx = cloned.getContext('2d');
-                if (ctx) {
-                    ctx.drawImage(orig, 0, 0);
+                const parentRect = cloned.parentNode ? cloned.parentNode.getBoundingClientRect() : null;
+                const boxW = (parentRect && parentRect.width > 20) ? parentRect.width - 16 : orig.offsetWidth;
+                const boxH = (parentRect && parentRect.height > 20) ? parentRect.height - 16 : orig.offsetHeight;
+                const aspect = orig.width / orig.height;
+
+                let drawW = boxW;
+                let drawH = drawW / aspect;
+                if (drawH > boxH) {
+                    drawH = boxH;
+                    drawW = drawH * aspect;
                 }
+
+                const img = document.createElement('img');
+                img.src = orig.toDataURL('image/png');
+                img.style.width = `${Math.round(drawW)}px`;
+                img.style.height = `${Math.round(drawH)}px`;
+                img.style.maxWidth = '100%';
+                img.style.maxHeight = '100%';
+                img.style.margin = 'auto';
+                img.style.display = 'block';
+                if (cloned.parentNode) cloned.parentNode.replaceChild(img, cloned);
             } catch (err) {
                 if (cloned.parentNode) cloned.parentNode.removeChild(cloned);
             }
         });
 
-        // clone 트리에 남아있는 캔버스 중 width/height가 0인 캔버스 2차 전수 검사 및 안전 제거
+        // 2-1. cloneNode(true)는 <select>의 현재 선택값을 복사하지 않으므로 원본에서 직접 동기화
+        const origSelects = element.querySelectorAll('select');
+        const clonedSelects = clone.querySelectorAll('select');
+        origSelects.forEach((origSel, idx) => {
+            if (clonedSelects[idx]) {
+                clonedSelects[idx].selectedIndex = origSel.selectedIndex;
+                clonedSelects[idx].value = origSel.value;
+            }
+        });
+
         clone.querySelectorAll('canvas').forEach(c => {
             if (c.width === 0 || c.height === 0 || c.offsetWidth === 0 || c.offsetHeight === 0) {
                 if (c.parentNode) c.parentNode.removeChild(c);
             }
         });
 
-        // 3. SVG 내 url(#grad-*) 참조가 html2canvas의 createPattern 0-size 충돌을 일으키지 않도록 솔리드 컬러로 치환
+        // 3. SVG 내 url(#grad-*) 참조를 솔리드 컬러로 치환
         clone.querySelectorAll('path, line, circle, rect, polygon').forEach(el => {
             const stroke = el.getAttribute('stroke') || '';
             const fill = el.getAttribute('fill') || '';
@@ -2148,36 +2187,68 @@ const exportDashboardToPDF = async (addToast, darkMode, fileName) => {
             else if (stroke.includes('url(#grad-orange)')) el.setAttribute('stroke', '#f97316');
             else if (stroke.includes('url(#grad-indigo)')) el.setAttribute('stroke', '#6366f1');
             else if (stroke.startsWith('url(#') || stroke.startsWith('url("#')) el.setAttribute('stroke', '#6366f1');
-            
+
             if (fill.startsWith('url(#') || fill.startsWith('url("#')) el.setAttribute('fill', '#6366f1');
         });
 
-        // 4. 0 크기 요소의 배경 그라데이션 제거 (html2canvas 패턴 0-size 충돌 방지)
+        // 4. 불필요한 플로팅/네비게이션 UI만 선별 제거 (카드형 <button>은 보존!)
+        const selectorsToRemove = ['.no-print', 'aside', '.fixed', '.sticky', 'nav', '.driver-popover'];
+        clone.querySelectorAll(selectorsToRemove.join(',')).forEach(el => el.remove());
+
+        // 5. html2canvas 회색 박스 아티팩트 원인 제거 (backdrop-filter, 과도한 box-shadow, 스크롤 잘림 해제)
         clone.querySelectorAll('*').forEach(el => {
-            if (el.style && (el.style.width === '0%' || el.style.width === '0px' || (el.offsetWidth === 0 && el.offsetHeight === 0))) {
+            if (!el.style) return;
+            const cs = window.getComputedStyle(el);
+
+            // backdrop-blur / filter / animation 제거 (html2canvas 회색 덮개 버그 원인)
+            el.style.backdropFilter = 'none';
+            el.style.webkitBackdropFilter = 'none';
+            el.style.animation = 'none';
+            el.style.transition = 'none';
+
+            // box-shadow가 회색 띠로 번지는 현상 차단
+            if (cs.boxShadow && cs.boxShadow !== 'none') {
+                el.style.boxShadow = 'none';
+            }
+
+            // 0 크기 요소의 배경 그라데이션 제거
+            if (el.style.width === '0%' || el.style.width === '0px' || (el.offsetWidth === 0 && el.offsetHeight === 0)) {
                 el.style.backgroundImage = 'none';
+            }
+
+            // 내부 스크롤 목록(종목 리스트 등)이 PDF에서 잘리지 않도록 펼침
+            if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && cs.maxHeight && cs.maxHeight !== 'none') {
+                el.style.maxHeight = 'none';
+                el.style.overflow = 'visible';
+            }
+
+            // [핵심] html2canvas의 한글 베이스라인 하단 잘림 버그 방지:
+            // Tailwind 'truncate'(overflow:hidden + nowrap) 요소의 overflow를 visible로 해제
+            if (el.classList && el.classList.contains('truncate')) {
+                el.style.overflow = 'visible';
+                el.style.textOverflow = 'clip';
+                el.style.lineHeight = '1.45';
             }
         });
 
-        // 5. 불필요한 UI 제거
-        const selectorsToRemove = ['.no-print', 'aside', 'button', '.fixed', '.sticky', 'nav', '.driver-popover'];
-        clone.querySelectorAll(selectorsToRemove.join(',')).forEach(el => el.remove());
-
-        // 6. 입력 필드 평탄화 (Flatten Inputs)
+        // 6. 입력 필드 평탄화 (range 슬라이더는 숨기고 텍스트/숫자만 깔끔하게 치환)
         const inputs = clone.querySelectorAll('input, textarea, select');
         inputs.forEach(input => {
             if (input.type === 'hidden' || input.style.display === 'none') return;
-            
+            if (input.type === 'range') {
+                input.style.display = 'none';
+                return;
+            }
+            if (input.type === 'checkbox' || input.type === 'radio') return;
+
             let textValue = input.value;
             if (input.tagName === 'SELECT') {
                 textValue = input.options[input.selectedIndex]?.text || input.value;
-            } else if (input.type === 'checkbox' || input.type === 'radio') {
-                return;
             }
 
             const textEl = document.createElement(input.tagName === 'TEXTAREA' ? 'div' : 'span');
             textEl.textContent = textValue;
-            
+
             const style = window.getComputedStyle(input);
             Object.assign(textEl.style, {
                 fontFamily: style.fontFamily,
@@ -2188,7 +2259,7 @@ const exportDashboardToPDF = async (addToast, darkMode, fileName) => {
                 lineHeight: style.lineHeight,
                 padding: style.padding,
                 display: 'inline-block',
-                width: '100%',
+                width: style.width,
                 whiteSpace: 'pre-wrap',
                 border: 'none',
                 background: 'transparent'
@@ -2197,26 +2268,25 @@ const exportDashboardToPDF = async (addToast, darkMode, fileName) => {
             if (input.parentNode) input.parentNode.replaceChild(textEl, input);
         });
 
-        // 7. PDF 잘림 방지를 위한 페이지별 여백(Spacer) 삽입
-        const pxPageHeight = Math.floor(clone.offsetWidth * 1.414);
-        if (pxPageHeight > 100) {
-            const targets = Array.from(clone.querySelectorAll('.rounded-2xl, .rounded-xl, canvas, table, .border'));
-            targets.forEach(el => {
-                if (el.classList.contains('pdf-page-spacer')) return;
-                
+        // 7. 최상위 패널 단위로만 스마트 페이지 브레이크 여백(Spacer) 삽입 (중첩 요소 깨짐 방지)
+        const pxPageHeight = Math.floor(reportWidth * (281 / 194)); // A4 여백(8mm) 반영 높이
+        if (pxPageHeight > 200) {
+            const topPanels = Array.from(clone.children).filter(el => el.offsetHeight > 40);
+            topPanels.forEach(el => {
                 try {
                     const rect = el.getBoundingClientRect();
                     const cloneRect = clone.getBoundingClientRect();
                     const relativeTop = rect.top - cloneRect.top;
                     const relativeBottom = rect.bottom - cloneRect.top;
-                    
-                    if (Number.isFinite(relativeTop) && Number.isFinite(relativeBottom)) {
+                    const elHeight = relativeBottom - relativeTop;
+
+                    // 패널 자체가 1페이지보다 작을 때만 다음 페이지로 깔끔하게 넘김
+                    if (elHeight > 0 && elHeight < pxPageHeight * 0.92) {
                         const pageIndex = Math.floor(relativeTop / pxPageHeight);
                         const nextPageStart = (pageIndex + 1) * pxPageHeight;
-                        
                         if (relativeTop < nextPageStart && relativeBottom > nextPageStart) {
-                            const spacerHeight = nextPageStart - relativeTop;
-                            if (spacerHeight > 0 && spacerHeight < pxPageHeight * 0.8) {
+                            const spacerHeight = Math.ceil(nextPageStart - relativeTop) + 12;
+                            if (spacerHeight > 0 && spacerHeight < pxPageHeight * 0.75) {
                                 const spacer = document.createElement('div');
                                 spacer.style.height = `${spacerHeight}px`;
                                 spacer.className = 'pdf-page-spacer';
@@ -2228,14 +2298,14 @@ const exportDashboardToPDF = async (addToast, darkMode, fileName) => {
             });
         }
 
-        // 8. 캔버스 생성
+        // 8. 고해상도 캔버스 생성
         const canvas = await window.html2canvas(clone, {
-            scale: 1.2,
+            scale: 1.5,
             useCORS: true,
             allowTaint: true,
             logging: false,
-            backgroundColor: darkMode ? '#1f2937' : '#ffffff',
-            windowWidth: clone.scrollWidth || 1200,
+            backgroundColor: darkMode ? '#0f172a' : '#ffffff',
+            windowWidth: reportWidth,
             windowHeight: clone.scrollHeight,
             ignoreElements: (el) => {
                 if (!el || !el.classList) return false;
@@ -2246,25 +2316,43 @@ const exportDashboardToPDF = async (addToast, darkMode, fileName) => {
             }
         });
 
-        // 9. PDF 생성
-        const imgData = canvas.toDataURL('image/jpeg', 0.95);
+        // 9. A4 페이지별 깔끔한 여백(8mm) 슬라이스 출력
         const { jsPDF } = window.jspdf;
         const pdf = new jsPDF('p', 'mm', 'a4');
-        const imgWidth = 210;
-        const pageHeight = 297;
-        const imgHeight = (canvas.height * imgWidth) / (canvas.width || 1);
-        
-        let heightLeft = imgHeight;
-        let position = 0;
+        const pageW = 210;
+        const pageH = 297;
+        const margin = 8;
+        const contentW = pageW - margin * 2; // 194mm
+        const contentH = pageH - margin * 2; // 281mm
 
-        pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight);
-        heightLeft -= pageHeight;
+        const slicePxHeight = Math.floor((canvas.width * contentH) / contentW);
+        let offsetY = 0;
+        let pageIdx = 0;
 
-        while (heightLeft > 0) {
-            position -= pageHeight;
-            pdf.addPage();
-            pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight);
-            heightLeft -= pageHeight;
+        while (offsetY < canvas.height) {
+            const curSliceH = Math.min(slicePxHeight, canvas.height - offsetY);
+            const pageCanvas = document.createElement('canvas');
+            pageCanvas.width = canvas.width;
+            pageCanvas.height = curSliceH;
+            const pCtx = pageCanvas.getContext('2d');
+            if (pCtx) {
+                pCtx.fillStyle = darkMode ? '#0f172a' : '#ffffff';
+                pCtx.fillRect(0, 0, pageCanvas.width, pageCanvas.height);
+                pCtx.drawImage(canvas, 0, offsetY, canvas.width, curSliceH, 0, 0, canvas.width, curSliceH);
+            }
+
+            if (pageIdx > 0) pdf.addPage();
+            // 다크모드일 때 페이지 여백 배경도 어둡게 채움
+            if (darkMode) {
+                pdf.setFillColor(15, 23, 42);
+                pdf.rect(0, 0, pageW, pageH, 'F');
+            }
+            const imgData = pageCanvas.toDataURL('image/jpeg', 0.94);
+            const renderH = (curSliceH * contentW) / canvas.width;
+            pdf.addImage(imgData, 'JPEG', margin, margin, contentW, renderH);
+
+            offsetY += slicePxHeight;
+            pageIdx++;
         }
 
         const dateStr = new Date().toISOString().slice(0, 10);

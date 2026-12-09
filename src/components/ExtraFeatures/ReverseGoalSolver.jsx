@@ -64,7 +64,8 @@ const HORIZON_PRESETS = [
 export default function ReverseGoalSolver({
     monthlySalary = 0,
     currentAppData = null,
-    currentCalculation = null
+    currentCalculation = null,
+    displayMode = 'won'
 }) {
     // 현재 사용자의 재무 기초 스펙 추출
     const baseMetrics = useMemo(() => {
@@ -205,6 +206,7 @@ export default function ReverseGoalSolver({
     }, [baseMetrics, goalAmount, targetMonths, savingsMixRatioPct]);
 
     const formatManWon = (val) => {
+        if (displayMode === 'percent') return '***';
         const num = Math.round(Number(val) || 0);
         if (Math.abs(num) >= 10000) {
             const eok = Math.floor(Math.abs(num) / 10000);

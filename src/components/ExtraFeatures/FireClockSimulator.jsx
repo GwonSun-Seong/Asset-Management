@@ -11,7 +11,8 @@ export default function FireClockSimulator({
     monthlySalary = 0,
     currentAppData = null,
     currentCalculation = null,
-    addToast = null
+    addToast = null,
+    displayMode = 'won'
 }) {
     const [swrRate, setSwrRate] = useState(4.0); // 안전인출률 (%)
     const [baristaMonthlyIncome, setBaristaMonthlyIncome] = useState(100); // 바리스타 FIRE 월 부수입 (만원)
@@ -22,7 +23,10 @@ export default function FireClockSimulator({
         const netWorth = Number(currentCalculation?.currentNet) || 0;
         const grossWorth = Number(currentCalculation?.currentTotal) || 0;
         const salary = Number(monthlySalary || currentAppData?.monthlySalary) || 350;
-        const appExpense = Number(currentCalculation?.totalMonthlyExpense || currentAppData?.monthlyExpenses) || 180;
+        const rawExpenses = Array.isArray(currentAppData?.monthlyExpenses)
+            ? currentAppData.monthlyExpenses.reduce((s, e) => s + (Number(e.amount) || 0), 0)
+            : Number(currentAppData?.monthlyExpenses) || 0;
+        const appExpense = Number(currentCalculation?.totalMonthlyExpense) || rawExpenses || 180;
         const activeExpense = customBaseExpense !== null ? customBaseExpense : Math.max(50, Math.round(appExpense));
         const monthlySurplus = Math.max(0, salary - activeExpense) + extraMonthlySaving;
 
@@ -76,7 +80,7 @@ export default function FireClockSimulator({
         // 부스터 미적용 & 기본 지출 그대로일 때는 앱의 정밀 월별 시뮬레이션(대출 상환 스케줄 반영) 우선 탐색
         if (!useBooster || (extraMonthlySaving === 0 && customBaseExpense === null)) {
             if (projections.length > 0) {
-                const foundIdx = projections.findIndex(p => Number(p.netWorth) >= targetSeed);
+                const foundIdx = projections.findIndex(p => Number(p.net ?? p.netWorth) >= targetSeed);
                 if (foundIdx !== -1) return foundIdx + 1;
             }
         }
@@ -213,6 +217,7 @@ export default function FireClockSimulator({
     };
 
     const formatManWon = (val) => {
+        if (displayMode === 'percent') return '***';
         const n = Math.round(Number(val) || 0);
         if (n >= 10000) {
             const eok = Math.floor(n / 10000);
@@ -251,7 +256,7 @@ export default function FireClockSimulator({
                                 지금 당장 은퇴 시 평생 월 안전 인출액
                             </div>
                             <div className="text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-0.5">
-                                월 {baseMetrics.currentSafeMonthlyWithdrawal.toLocaleString()}만원
+                                월 {displayMode === 'percent' ? '***' : baseMetrics.currentSafeMonthlyWithdrawal.toLocaleString()}만원
                             </div>
                             <div className="text-[11px] text-slate-400 mt-0.5">
                                 현재 순자산 {formatManWon(baseMetrics.netWorth)} × 연 {swrRate}% ÷ 12개월

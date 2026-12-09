@@ -56,7 +56,8 @@ const PRESET_STRATEGIES = [
 
 export default function LadderExitSimulator({
     currentAppData = null,
-    addToast = null
+    addToast = null,
+    onUpdateAppDataField = null
 }) {
     // 보유 중인 모든 주식/ETF 추출
     const portfolioStocks = useMemo(() => {
@@ -102,8 +103,11 @@ export default function LadderExitSimulator({
     const [activePresetId, setActivePresetId] = useState('safe-532');
     const [rungs, setRungs] = useState(PRESET_STRATEGIES[0].rungs);
 
-    // 저장된 예약매도 주문표 목록 (localStorage 연동 + 사이트 접속 팝업 감시용)
+    // 저장된 예약매도 주문표 목록 (DB appData 우선 + localStorage 폴백)
     const [savedPlans, setSavedPlans] = useState(() => {
+        if (Array.isArray(currentAppData?.savedLadderPlans)) {
+            return currentAppData.savedLadderPlans;
+        }
         try {
             const raw = localStorage.getItem('asset_saved_ladder_plans_v1');
             return raw ? JSON.parse(raw) : [];
@@ -113,10 +117,16 @@ export default function LadderExitSimulator({
     });
 
     useEffect(() => {
+        if (Array.isArray(currentAppData?.savedLadderPlans)) {
+            setSavedPlans(currentAppData.savedLadderPlans);
+        }
+    }, [currentAppData?.savedLadderPlans]);
+
+    useEffect(() => {
         const syncPlans = () => {
             try {
                 const raw = localStorage.getItem('asset_saved_ladder_plans_v1');
-                setSavedPlans(raw ? JSON.parse(raw) : []);
+                if (raw) setSavedPlans(JSON.parse(raw));
             } catch (e) {}
         };
         window.addEventListener('ladder-plans-updated', syncPlans);
@@ -129,6 +139,9 @@ export default function LadderExitSimulator({
 
     const persistSavedPlans = (nextPlans) => {
         setSavedPlans(nextPlans);
+        if (onUpdateAppDataField) {
+            onUpdateAppDataField('savedLadderPlans', nextPlans);
+        }
         try {
             localStorage.setItem('asset_saved_ladder_plans_v1', JSON.stringify(nextPlans));
             window.dispatchEvent(new CustomEvent('ladder-plans-updated'));

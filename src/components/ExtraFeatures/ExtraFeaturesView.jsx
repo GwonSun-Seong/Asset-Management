@@ -92,7 +92,9 @@ export default function ExtraFeaturesView({
     verifiedEmail = null,
     addToast = null,
     savingsRate = 0,
-    onNavigateToVisualization = null
+    onNavigateToVisualization = null,
+    displayMode = 'won',
+    onUpdateAppDataField = null
 }) {
     // 현재 선택된 기능 (기본값: 'tax-preview' 연말정산 미리보기)
     const [selectedFeatureId, setSelectedFeatureId] = useState('tax-preview');
@@ -244,6 +246,7 @@ export default function ExtraFeaturesView({
                         <LadderExitSimulator
                             currentAppData={currentAppData}
                             addToast={addToast}
+                            onUpdateAppDataField={onUpdateAppDataField}
                         />
                     )}
                     {activeFeature.id === 'fx-sensitivity' && (
@@ -251,6 +254,7 @@ export default function ExtraFeaturesView({
                             currentAppData={currentAppData}
                             currentCalculation={currentCalculation}
                             addToast={addToast}
+                            displayMode={displayMode}
                         />
                     )}
                     {activeFeature.id === 'reverse-goal-solver' && (
@@ -259,6 +263,7 @@ export default function ExtraFeaturesView({
                             currentAppData={currentAppData}
                             currentCalculation={currentCalculation}
                             addToast={addToast}
+                            displayMode={displayMode}
                         />
                     )}
                     {!activeFeature.isAvailable && (

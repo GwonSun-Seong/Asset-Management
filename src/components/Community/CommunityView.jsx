@@ -13,7 +13,8 @@ export default function CommunityView({
     isAdmin = false,
     currentAppData = null,
     currentCalculation = null,
-    onLogin = null
+    onLogin = null,
+    onUpdateAppDataField = null
 }) {
     // 탭 및 필터 상태
     const [activeCategory, setActiveCategory] = useState('all'); // 'all' | 'free' | 'finance'
@@ -673,6 +674,7 @@ export default function CommunityView({
                 currentAppData={currentAppData}
                 currentCalculation={currentCalculation}
                 supabase={supabase}
+                onUpdateAppDataField={onUpdateAppDataField}
             />
 
             {/* ============================================================ */}

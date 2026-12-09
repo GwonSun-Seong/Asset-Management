@@ -3,7 +3,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 export default function LadderAlertModal({
     currentAppData = null,
     onNavigateToLadder = null,
-    addToast = null
+    addToast = null,
+    onUpdateAppDataField = null
 }) {
     const [savedPlans, setSavedPlans] = useState([]);
     const [isSnoozedSession, setIsSnoozedSession] = useState(() => {
@@ -16,6 +17,10 @@ export default function LadderAlertModal({
     const [forcePreview, setForcePreview] = useState(false);
 
     const loadPlans = () => {
+        if (Array.isArray(currentAppData?.savedLadderPlans)) {
+            setSavedPlans(currentAppData.savedLadderPlans);
+            return;
+        }
         try {
             const raw = localStorage.getItem('asset_saved_ladder_plans_v1');
             setSavedPlans(raw ? JSON.parse(raw) : []);
@@ -44,7 +49,7 @@ export default function LadderAlertModal({
             window.removeEventListener('storage', handleUpdate);
             window.removeEventListener('open-ladder-alert-preview', handlePreview);
         };
-    }, []);
+    }, [currentAppData?.savedLadderPlans]);
 
     // 포트폴리오 실시간 종목 맵
     const portfolioStocks = useMemo(() => {
@@ -136,6 +141,9 @@ export default function LadderAlertModal({
 
     const persistPlans = (nextPlans) => {
         setSavedPlans(nextPlans);
+        if (onUpdateAppDataField) {
+            onUpdateAppDataField('savedLadderPlans', nextPlans);
+        }
         try {
             localStorage.setItem('asset_saved_ladder_plans_v1', JSON.stringify(nextPlans));
             window.dispatchEvent(new CustomEvent('ladder-plans-updated'));
