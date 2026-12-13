@@ -1544,6 +1544,8 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
             
             const [isDiffModalOpen, setIsDiffModalOpen] = useState(false); // [추가] Diff 모달 상태
             const [diffData, setDiffData] = useState(null); // [추가] Diff 데이터
+            const [syncConflict, setSyncConflict] = useState(null); // [추가] 로컬 vs 클라우드 동기화 충돌 해결 모달 상태
+            const [isResolvingSyncConflict, setIsResolvingSyncConflict] = useState(false);
             const [isGameModalOpen, setIsGameModalOpen] = useState(false); // [추가] 미니게임 모달 상태
             const [areModalsLoaded, setAreModalsLoaded] = useState(() => Boolean(window.SettingsModal));
             const [isGameLoaded, setIsGameLoaded] = useState(() => Boolean(window.RetirementGachaModal));
@@ -2606,12 +2608,15 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                     setLastSyncTime(new Date().toLocaleTimeString('ko-KR', { hour12: false }));
                     localStorage.setItem('assetDashboardLastUpdate', data.updated_at);
                     lastSavedDataRef.current = currentDataStr;
+                    return true;
                 }
+                return false;
             } catch (error) {
                 console.error('Sync error:', error);
                 setSyncStatus('error');
                 setSyncStatusError(error.message || '저장 실패');
                 setLastSyncTime(null);
+                return false;
             } // This finally block was removed as it was empty and unnecessary
         }, [verifiedEmail, isPro, encryptionMode, userSecretKey, userProfile, isDemoMode, supabase, isInitialized, isCloudLoaded, withRetry, getEncryptionKey, autoSaveHistoryOnSync, calculation]);
 
@@ -2719,12 +2724,61 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                     let shouldUpdateFromCloud = isManual || !localTime || cloudTime >= localTime;
 
                     if (!shouldUpdateFromCloud && isInitialLoad && localTime > cloudTime) {
-                        if (confirm("기기의 데이터가 더 최신입니다. 클라우드 데이터를 불러오시겠습니까?\n(취소 시 로컬 데이터가 유지되며, 데이터 보호를 위해 자동 저장이 중단됩니다.)")) {
+                        const actualCloudAppData = decryptedData.appData || decryptedData;
+                        const fullCloudData = decryptedData.appData ? decryptedData : { appData: actualCloudAppData, scenarios: [], assetHistory: [] };
+                        const currentLocal = localDataOverride || {
+                            appData: appDataRef.current,
+                            scenarios: scenariosRef.current,
+                            assetHistory: assetHistoryRef.current
+                        };
+
+                        const isLocalDefault =
+                            !currentLocal.appData ||
+                            currentLocal.appData.isDemo ||
+                            JSON.stringify(currentLocal.appData) === JSON.stringify(window.publicDefaultData);
+
+                        const isIdenticalData =
+                            !isLocalDefault &&
+                            JSON.stringify(currentLocal.appData) === JSON.stringify(actualCloudAppData) &&
+                            JSON.stringify(currentLocal.scenarios || []) === JSON.stringify(fullCloudData.scenarios || []) &&
+                            JSON.stringify(currentLocal.assetHistory || []) === JSON.stringify(fullCloudData.assetHistory || []);
+
+                        if (isLocalDefault || isIdenticalData) {
                             shouldUpdateFromCloud = true;
                         } else {
-                            // [수정] 취소 시 클라우드 덮어쓰기 방지 및 자동 저장 비활성화 (Safe Mode)
-                            // setIsCloudLoaded(true)를 호출하지 않음으로써 useEffect 자동 저장을 원천 차단함
-                            addToast("로컬 데이터를 유지합니다. 클라우드 보호를 위해 자동 저장이 비활성화되었습니다.", "warning");
+                            const computeQuickNetWorth = (ad) => {
+                                if (!ad || !ad.assets) return 0;
+                                let gross = 0;
+                                let loan = 0;
+                                Object.entries(ad.assets).forEach(([sec, list]) => {
+                                    if (!Array.isArray(list)) return;
+                                    const sum = list.reduce((acc, item) => acc + (Number(item?.amount) || 0), 0);
+                                    if (sec === 'loan') loan += sum;
+                                    else gross += sum;
+                                });
+                                return Math.round(gross - loan);
+                            };
+
+                            // 충돌 해결 모달 표시 (유저가 선택할 때까지 isCloudLoaded=false 유지하여 DB 자동 덮어쓰기 원천 차단)
+                            setSyncConflict({
+                                email,
+                                pro,
+                                encType: (!encType || encType === 'none') ? 'normal' : encType,
+                                cloudUpdatedAt: data.updated_at,
+                                localUpdatedAt: localStorage.getItem('assetDashboardLastUpdate'),
+                                cloudFullData: fullCloudData,
+                                localFullData: currentLocal,
+                                cloudSummary: {
+                                    netWorth: computeQuickNetWorth(actualCloudAppData),
+                                    historyCount: Array.isArray(fullCloudData.assetHistory) ? fullCloudData.assetHistory.length : 0,
+                                    scenarioCount: Array.isArray(fullCloudData.scenarios) ? fullCloudData.scenarios.length : 0
+                                },
+                                localSummary: {
+                                    netWorth: computeQuickNetWorth(currentLocal.appData),
+                                    historyCount: Array.isArray(currentLocal.assetHistory) ? currentLocal.assetHistory.length : 0,
+                                    scenarioCount: Array.isArray(currentLocal.scenarios) ? currentLocal.scenarios.length : 0
+                                }
+                            });
                             setSyncStatus('idle');
                             return;
                         }
@@ -2765,6 +2819,82 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
             }
         }, [supabase, withRetry, resetAppData, saveToCloud, addToast, encryptionMode, userSecretKey, userProfile, verifiedEmail, isPro, SECURITY_KEY]);
 
+        const handleResolveSyncConflict = React.useCallback(async (choice) => {
+            if (!syncConflict || isResolvingSyncConflict) return;
+
+            if (choice === 'backup_local') {
+                try {
+                    const todayStr = new Date().toISOString().slice(0, 10);
+                    const blob = new Blob([JSON.stringify(syncConflict.localFullData, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `asset_local_backup_${todayStr}.json`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                    addToast('현재 기기 데이터를 JSON 파일로 백업했습니다.', 'success');
+                } catch (e) {
+                    addToast('로컬 백업 다운로드 중 오류가 발생했습니다.', 'error');
+                }
+                return;
+            }
+
+            if (choice === 'cancel') {
+                setSyncConflict(null);
+                setSyncStatus('idle');
+                addToast('로컬 데이터를 유지합니다. 클라우드 보호를 위해 자동 저장이 일시 중단되었습니다.', 'warning');
+                return;
+            }
+
+            if (choice === 'use_cloud') {
+                const fullCloudData = syncConflict.cloudFullData;
+                const actualAppData = fullCloudData.appData || fullCloudData;
+
+                lastSavedDataRef.current = JSON.stringify(fullCloudData);
+                resetAppData(actualAppData);
+                originalUserDataRef.current = actualAppData;
+                setOriginalUserData(actualAppData);
+                try { localStorage.removeItem('assetDashboard_pre_demo_backup'); } catch (e) {}
+                if (fullCloudData.scenarios) setScenarios(fullCloudData.scenarios);
+                if (fullCloudData.assetHistory) setAssetHistory(fullCloudData.assetHistory);
+
+                localStorage.setItem('assetDashboardDataV3', JSON.stringify(actualAppData));
+                if (fullCloudData.scenarios) localStorage.setItem('assetDashboardScenarios', JSON.stringify(fullCloudData.scenarios));
+                if (fullCloudData.assetHistory) localStorage.setItem('assetDashboardHistory', JSON.stringify(fullCloudData.assetHistory));
+                if (syncConflict.cloudUpdatedAt) localStorage.setItem('assetDashboardLastUpdate', syncConflict.cloudUpdatedAt);
+
+                setSyncStatus('synced');
+                setIsCloudLoaded(true);
+                setSyncConflict(null);
+                addToast('클라우드 저장본으로 데이터를 불러왔습니다.', 'success');
+                return;
+            }
+
+            if (choice === 'use_local') {
+                setIsResolvingSyncConflict(true);
+                try {
+                    const ok = await saveToCloud(
+                        syncConflict.localFullData,
+                        true,
+                        syncConflict.email,
+                        syncConflict.pro,
+                        null,
+                        syncConflict.encType
+                    );
+                    if (ok) {
+                        setIsCloudLoaded(true);
+                        setSyncStatus('synced');
+                        setSyncConflict(null);
+                        addToast('현재 기기의 최신 로컬 데이터로 클라우드를 갱신했습니다.', 'success');
+                    }
+                } finally {
+                    setIsResolvingSyncConflict(false);
+                }
+            }
+        }, [syncConflict, isResolvingSyncConflict, saveToCloud, resetAppData, addToast]);
+
         const handleLogout = React.useCallback(async (skipSignOut = false) => {
             if (isProcessing.current) return;
             isProcessing.current = true;
@@ -2787,6 +2917,7 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                 setSyncStatus('idle');
                 setSyncStatusError('');
                 setIsCloudLoaded(false);
+                setSyncConflict(null);
                 // [보안] 로그아웃 시 저장된 API 키도 삭제
                 localStorage.removeItem('asset_gemini_api_key');
                 localStorage.removeItem('toss_client_id');
@@ -5028,7 +5159,7 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                         return visibleCount > 25 ? 2.5 : 3.2;
                     };
 
-                    const getDynamicInteractionRadius = () => 7;
+                    const getDynamicInteractionRadius = () => 12;
 
                     // [스냅샷 타임머신 Diff A/B 핀 매핑]
                     const effectiveDiffA = isHistoryDiffOpen ? historyDiffBaseDate : null;
@@ -5326,42 +5457,72 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
 
                     const handleChartClick = (evt, elements, chart) => {
                         if (Date.now() - justDraggedHistoryRef.current < 250) return;
-                        if (!elements || elements.length === 0) {
+
+                        // 시나리오/평균선이 겹쳐 있어도 메인 히스토리 라인(datasetIndex === 0)을 우선 선택
+                        let targetEl = Array.isArray(elements) ? elements.find(el => el.datasetIndex === 0) : null;
+                        if (!targetEl && chart) {
+                            const indexElements = chart.getElementsAtEventForMode(evt, 'index', { intersect: false }, false);
+                            const candidate = Array.isArray(indexElements) ? indexElements.find(el => el.datasetIndex === 0) : null;
+                            if (candidate && candidate.element && typeof evt?.y === 'number') {
+                                if (Math.abs(evt.y - candidate.element.y) <= 32) {
+                                    targetEl = candidate;
+                                }
+                            }
+                        }
+
+                        if (!targetEl) {
                             setHistoryPopover(null);
                             return;
                         }
-                        const element = elements[0];
-                        const index = element.index;
-                        const datasetIndex = element.datasetIndex;
 
-                    // 히스토리 데이터셋(0번)인 경우에만 팝오버 표시
-                    if (datasetIndex === 0) {
+                        const index = targetEl.index;
                         const clickedDate = historyDates[index];
-                        const foundIdx = assetHistory.findIndex(h => h.date === clickedDate);
-                        const point = foundIdx >= 0 ? assetHistory[foundIdx] : assetHistory[index];
+                        if (!clickedDate) {
+                            setHistoryPopover(null);
+                            return;
+                        }
+
+                        let foundIdx = assetHistory.findIndex(h => h && h.date === clickedDate);
+                        if (foundIdx < 0 && assetHistory.length > 0) {
+                            // 보간된 날짜를 클릭한 경우 가장 가까운 실제 스냅샷 선택
+                            const targetTs = new Date(clickedDate).getTime();
+                            let bestIdx = -1;
+                            let bestDist = Infinity;
+                            assetHistory.forEach((h, i) => {
+                                if (!h || !h.date) return;
+                                const dist = Math.abs(new Date(h.date).getTime() - targetTs);
+                                if (dist < bestDist) {
+                                    bestDist = dist;
+                                    bestIdx = i;
+                                }
+                            });
+                            foundIdx = bestIdx;
+                        }
+
+                        const point = foundIdx >= 0 ? assetHistory[foundIdx] : null;
                         if (point) {
                             const rect = chart.canvas.getBoundingClientRect();
-                            // 캔버스 내부 좌표 계산
-                            const x = evt.native.clientX - rect.left;
-                            const y = evt.native.clientY - rect.top;
-                            
+                            const clientX = evt?.native?.clientX ?? (rect.left + (evt?.x || 0));
+                            const clientY = evt?.native?.clientY ?? (rect.top + (evt?.y || 0));
+                            const x = clientX - rect.left;
+                            const y = clientY - rect.top;
+
                             setHistoryPopover({
                                 x, y,
                                 date: point.date,
                                 netWorth: point.netWorth,
                                 grossWorth: point.grossWorth,
-                                index: foundIdx >= 0 ? foundIdx : index,
+                                index: foundIdx,
                                 memo: point.memo,
                                 isManual: !!point.isManual,
                                 stocksCount: Array.isArray(point.stocks) ? point.stocks.length : 0,
                                 fxRate: point.fxRate || null,
                                 hasDetail: !!(point.detail && Object.keys(point.detail).length > 0)
                             });
+                        } else {
+                            setHistoryPopover(null);
                         }
-                    } else {
-                        setHistoryPopover(null);
-                    }
-                };
+                    };
 
                 const handleChartHover = (e, elements, chart) => {
                     // [수정] 마우스가 선 위에 정확히 없어도 가장 가까운 요소를 찾도록 강제 (intersect: false)
@@ -7727,11 +7888,10 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                                 if (e.target !== historyChartRef.current) return;
                                 const rect = e.currentTarget.getBoundingClientRect();
                                 const x = e.clientX - rect.left;
-                                historyDragRef.current = { active: true, startPx: x, curPx: x };
+                                historyDragRef.current = { active: true, captured: false, startPx: x, curPx: x };
                                 if (historyDragBandElRef.current) {
                                     historyDragBandElRef.current.style.display = 'none';
                                 }
-                                try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
                             }}
                             onPointerMove={(e) => {
                                 const drag = historyDragRef.current;
@@ -7739,10 +7899,14 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                                 const rect = e.currentTarget.getBoundingClientRect();
                                 const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
                                 drag.curPx = x;
+                                const w = Math.abs(x - drag.startPx);
+                                if (w > 6 && !drag.captured) {
+                                    drag.captured = true;
+                                    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+                                }
                                 const band = historyDragBandElRef.current;
                                 if (band) {
-                                    const w = Math.abs(x - drag.startPx);
-                                    if (w > 4) {
+                                    if (w > 6) {
                                         band.style.display = 'block';
                                         band.style.left = `${Math.min(drag.startPx, x)}px`;
                                         band.style.width = `${w}px`;
@@ -7755,7 +7919,10 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                                 const drag = historyDragRef.current;
                                 if (!drag.active) return;
                                 drag.active = false;
-                                try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (_) {}
+                                if (drag.captured) {
+                                    drag.captured = false;
+                                    try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (_) {}
+                                }
                                 if (historyDragBandElRef.current) {
                                     historyDragBandElRef.current.style.display = 'none';
                                 }
@@ -7912,7 +8079,11 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                                 {/* PC용 플로팅 팝오버 */}
                                 <div 
                                     className="hidden sm:block absolute z-20 bg-white dark:bg-gray-800 rounded-xl shadow-2xl border border-gray-200 dark:border-gray-700 p-4 w-64 animate-in zoom-in-95 duration-200"
-                                    style={{ left: historyPopover.x, top: historyPopover.y + 10, transform: historyPopover.x > 300 ? 'translateX(-100%)' : 'none' }}
+                                    style={{
+                                        left: historyPopover.x,
+                                        top: historyPopover.y + 10,
+                                        transform: `${historyPopover.x > 300 ? 'translateX(-100%) ' : ''}${historyPopover.y > 320 ? 'translateY(calc(-100% - 20px))' : ''}`.trim() || 'none'
+                                    }}
                                 >
                                     <div className="flex justify-between items-start mb-2.5 pb-2 border-b dark:border-gray-700">
                                         <div>
@@ -13492,6 +13663,93 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                         onCancel={() => { setIsPasswordPromptOpen(false); pendingCiphertext.current = null; setSyncStatus('error'); addToast('비밀번호 입력이 취소되었습니다. 로컬 데이터 모드로 동작합니다.', 'warning'); }}
                         onReset={handlePasswordReset}
                     />}
+                    {syncConflict && (
+                        <div className="fixed inset-0 z-[130] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
+                            <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
+                                <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                                    <div className="flex items-center gap-2.5">
+                                        <span className="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-lg">🔄</span>
+                                        <div>
+                                            <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">로컬 vs 클라우드 데이터 선택</h3>
+                                            <p className="text-[11px] text-slate-500 dark:text-slate-400">현재 기기에 클라우드보다 더 최근 수정된 데이터가 있습니다.</p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="p-5 space-y-4">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                        <div className="p-3.5 rounded-xl border-2 border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/40 dark:bg-indigo-950/20">
+                                            <div className="flex items-center justify-between mb-1.5">
+                                                <span className="text-xs font-black text-indigo-700 dark:text-indigo-300">💻 현재 기기 (로컬)</span>
+                                                <span className="text-[10px] font-black px-1.5 py-0.5 rounded-full bg-indigo-600 text-white">더 최신</span>
+                                            </div>
+                                            <div className="text-lg font-black text-slate-900 dark:text-white tabular-nums">
+                                                {formatNumber(syncConflict.localSummary?.netWorth || 0, displayMode)}만원
+                                            </div>
+                                            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 space-y-0.5">
+                                                <div>수정: {syncConflict.localUpdatedAt ? new Date(syncConflict.localUpdatedAt).toLocaleString('ko-KR') : '-'}</div>
+                                                <div>히스토리 {syncConflict.localSummary?.historyCount || 0}건 · 시나리오 {syncConflict.localSummary?.scenarioCount || 0}개</div>
+                                            </div>
+                                        </div>
+
+                                        <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40">
+                                            <div className="flex items-center justify-between mb-1.5">
+                                                <span className="text-xs font-black text-slate-700 dark:text-slate-300">☁️ 클라우드 저장본</span>
+                                            </div>
+                                            <div className="text-lg font-black text-slate-900 dark:text-white tabular-nums">
+                                                {formatNumber(syncConflict.cloudSummary?.netWorth || 0, displayMode)}만원
+                                            </div>
+                                            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 space-y-0.5">
+                                                <div>저장: {syncConflict.cloudUpdatedAt ? new Date(syncConflict.cloudUpdatedAt).toLocaleString('ko-KR') : '-'}</div>
+                                                <div>히스토리 {syncConflict.cloudSummary?.historyCount || 0}건 · 시나리오 {syncConflict.cloudSummary?.scenarioCount || 0}개</div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="space-y-2 pt-1">
+                                        <button
+                                            type="button"
+                                            disabled={isResolvingSyncConflict}
+                                            onClick={() => handleResolveSyncConflict('use_local')}
+                                            className="w-full py-2.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs sm:text-sm font-black shadow-md shadow-indigo-500/20 transition-all cursor-pointer flex items-center justify-center gap-2"
+                                        >
+                                            <span>⬆️</span>
+                                            <span>{isResolvingSyncConflict ? '클라우드에 반영 중...' : '현재 로컬 데이터로 클라우드 갱신 (추천)'}</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={isResolvingSyncConflict}
+                                            onClick={() => handleResolveSyncConflict('use_cloud')}
+                                            className="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-60 text-slate-800 dark:text-slate-200 text-xs sm:text-sm font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
+                                        >
+                                            <span>⬇️</span>
+                                            <span>클라우드 저장본 불러오기 (로컬 덮어쓰기)</span>
+                                        </button>
+                                    </div>
+
+                                    <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+                                        <button
+                                            type="button"
+                                            disabled={isResolvingSyncConflict}
+                                            onClick={() => handleResolveSyncConflict('backup_local')}
+                                            className="text-emerald-600 dark:text-emerald-400 hover:underline font-bold cursor-pointer flex items-center gap-1"
+                                        >
+                                            <span>💾</span>
+                                            <span>결정 전 로컬 JSON 백업</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={isResolvingSyncConflict}
+                                            onClick={() => handleResolveSyncConflict('cancel')}
+                                            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 font-semibold cursor-pointer"
+                                        >
+                                            나중에 결정 (자동저장 중단)
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
                     {window.SettingsModal && <window.SettingsModal 
                         onRestartGuide={() => { setIsSettingsModalOpen(false); setIsGuideOpen(true); }}
                         isOpen={isSettingsModalOpen} 
