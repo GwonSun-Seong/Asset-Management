@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
 import AssetSummaryCard from './components/AssetSummaryCard';
+import AnimatedNumber from './components/AnimatedNumber';
 import { SavedScenariosCarousel } from './components/ScenarioComponents';
 import MarketTickerSlide from './components/MarketTickerSlide';
 import WeatherAtmosphere from './components/WeatherAtmosphere';
@@ -14,6 +15,7 @@ const PaydaySettlementModal = lazy(() => import('./components/PaydaySettlementMo
 const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
 const PortfolioHeatmap = lazy(() => import('./components/PortfolioHeatmap'));
 const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsExtras'));
+const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModal'));
 
         const CoreSettingsCard = ({
             monthlySalary, setMonthlySalary, baseDate, setBaseDate, // [변경] baseMonth -> baseDate
@@ -493,56 +495,115 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
             }, []);
 
             return (
-            <div className="min-h-screen bg-white dark:bg-gray-900 transition-colors duration-200 relative">
+            <div className="min-h-screen bg-slate-50/70 dark:bg-slate-950 transition-colors duration-200 relative pb-20 sm:pb-0">
                 <div>
-                {/* Header Skeleton */}
-                <div className="sticky top-0 z-50 bg-white dark:bg-gray-800 shadow-sm border-b dark:border-gray-700 h-16">
-                    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-full flex justify-between items-center">
-                        <div className="h-8 w-48 shimmer rounded"></div>
-                        <div className="hidden sm:flex gap-3">
-                            <div className="h-9 w-24 shimmer rounded"></div>
-                            <div className="h-9 w-24 shimmer rounded"></div>
-                            <div className="h-9 w-24 shimmer rounded"></div>
+                {/* 현행 슬림 풀-블리드 상단 헤더 스켈레톤 */}
+                <div className="sticky top-0 z-50 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800">
+                    <div className="w-full px-4 sm:px-6 h-13 flex justify-between items-center gap-3">
+                        <div className="flex items-center gap-3">
+                            <div className="w-7 h-7 shimmer rounded-lg shrink-0"></div>
+                            <div className="h-5 w-24 shimmer rounded-md"></div>
+                            <div className="hidden lg:block w-8 h-8 shimmer rounded-lg"></div>
+                            <div className="hidden lg:block h-4 w-32 shimmer rounded-md"></div>
+                        </div>
+                        <div className="hidden sm:flex items-center gap-2.5">
+                            <div className="h-8 w-28 shimmer rounded-full"></div>
+                            <div className="h-8 w-16 shimmer rounded-md"></div>
+                            <div className="h-8 w-8 shimmer rounded-lg"></div>
+                            <div className="h-8 w-8 shimmer rounded-lg"></div>
+                            <div className="h-8 w-24 shimmer rounded-xl"></div>
+                        </div>
+                        <div className="flex sm:hidden items-center gap-2">
+                            <div className="h-8 w-8 shimmer rounded-lg"></div>
+                            <div className="h-8 w-8 shimmer rounded-lg"></div>
                         </div>
                     </div>
                 </div>
 
-                <div className="p-4 sm:p-6 max-w-[90rem] mx-auto flex flex-col lg:flex-row gap-8">
-                    {/* Sidebar Skeleton */}
-                    <div className="hidden lg:block w-52 flex-shrink-0 space-y-6">
-                        <div className="h-32 shimmer rounded-xl"></div>
-                        <div className="space-y-3">
-                            {[1, 2, 3, 4, 5].map(i => <div key={i} className="h-10 shimmer rounded-lg"></div>)}
-                        </div>
-                    </div>
-
-                    <div className="flex-1 space-y-8 min-w-0">
-                        {/* Summary Section Skeleton */}
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                            {[1, 2, 3].map((i) => (
-                                <div key={i} className="h-64 shimmer rounded-xl"></div>
+                {/* 현행 풀-블리드 워크스페이스 (좌측 w-60 고정 사이드바 + 우측 메인 패널) */}
+                <div className="w-full flex flex-col lg:flex-row min-h-[calc(100vh-3.25rem)]">
+                    {/* 좌측 고정 슬림 사이드바 스켈레톤 */}
+                    <aside className="hidden lg:flex lg:flex-col w-60 flex-shrink-0 border-r border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-4 justify-between">
+                        <div className="space-y-4">
+                            {[3, 4, 2].map((count, gIdx) => (
+                                <div key={gIdx} className={`space-y-1.5 ${gIdx !== 0 ? 'pt-3 border-t border-slate-100 dark:border-slate-800' : ''}`}>
+                                    <div className="h-3 w-16 shimmer rounded mx-2 mb-2"></div>
+                                    {Array.from({ length: count }).map((_, i) => (
+                                        <div key={i} className="h-8 w-full shimmer rounded-lg"></div>
+                                    ))}
+                                </div>
                             ))}
                         </div>
+                        <div className="space-y-2.5 pt-4 border-t border-slate-100 dark:border-slate-800">
+                            <div className="h-9 w-full shimmer rounded-xl"></div>
+                            <div className="h-16 w-full shimmer rounded-xl"></div>
+                        </div>
+                    </aside>
 
-                        {/* Charts Section Skeleton */}
-                        <div className="bg-white dark:bg-gray-900 rounded-lg shadow p-6">
-                            <div className="h-8 w-48 shimmer rounded mb-6"></div>
-                            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                                <div className="aspect-square rounded-full shimmer mx-auto w-3/4"></div>
-                                <div className="aspect-square rounded-full shimmer mx-auto w-3/4"></div>
-                                <div className="h-full w-full shimmer rounded-lg"></div>
+                    {/* 메인 대시보드 패널 스켈레톤 */}
+                    <div className="flex-1 p-4 sm:p-6 space-y-5 min-w-0">
+                        {/* 1. 상단 종합 자산 요약 KPI + 8-섹터 인터랙티브 막대바 스켈레톤 */}
+                        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-2xs space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div className="space-y-2">
+                                    <div className="h-3.5 w-24 shimmer rounded"></div>
+                                    <div className="h-8 w-44 sm:w-56 shimmer rounded-lg"></div>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <div className="h-8 w-20 shimmer rounded-lg"></div>
+                                    <div className="h-8 w-24 shimmer rounded-lg"></div>
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+                                {[1, 2, 3, 4].map((i) => (
+                                    <div key={i} className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800 space-y-2">
+                                        <div className="h-3 w-16 shimmer rounded"></div>
+                                        <div className="h-6 w-28 shimmer rounded-md"></div>
+                                    </div>
+                                ))}
+                            </div>
+                            {/* 8-섹터 비중 막대바 + 범례 칩 */}
+                            <div className="space-y-2.5 pt-1">
+                                <div className="h-3.5 w-full shimmer rounded-full"></div>
+                                <div className="flex flex-wrap gap-2">
+                                    {[1, 2, 3, 4, 5, 6].map((i) => (
+                                        <div key={i} className="h-5 w-16 shimmer rounded-full"></div>
+                                    ))}
+                                </div>
                             </div>
                         </div>
 
-                        {/* Asset List Skeleton */}
-                        <div className="space-y-8">
-                            {[1, 2].map((section) => (
-                                <div key={section} className="bg-white dark:bg-gray-900 rounded-lg shadow p-6">
-                                    <div className="h-10 w-full shimmer rounded mb-6"></div>
-                                    <div className="space-y-4">
+                        {/* 2. 섹션 헤더 툴바 스켈레톤 (뷰 전환 / 카드 밀도 / 필터) */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+                            <div className="flex items-center gap-2.5">
+                                <div className="h-6 w-32 shimmer rounded-lg"></div>
+                                <div className="h-5 w-14 shimmer rounded-full"></div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                                <div className="h-8 w-28 shimmer rounded-lg"></div>
+                                <div className="h-8 w-24 shimmer rounded-lg"></div>
+                            </div>
+                        </div>
+
+                        {/* 3. 고밀도 핀테크 자산 카드/레저 그리드 스켈레톤 */}
+                        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+                            {[1, 2, 3, 4].map((card) => (
+                                <div key={card} className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 shadow-2xs space-y-3">
+                                    <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800">
+                                        <div className="flex items-center gap-2">
+                                            <div className="w-2.5 h-2.5 rounded-full shimmer"></div>
+                                            <div className="h-4 w-24 shimmer rounded"></div>
+                                        </div>
+                                        <div className="h-5 w-24 shimmer rounded-md"></div>
+                                    </div>
+                                    <div className="space-y-2.5">
                                         {[1, 2, 3].map((row) => (
-                                            <div key={row} className="flex flex-col sm:flex-row gap-3">
-                                                <div className="h-12 w-full shimmer rounded"></div>
+                                            <div key={row} className="flex items-center justify-between gap-3 py-1">
+                                                <div className="h-4 w-32 sm:w-40 shimmer rounded"></div>
+                                                <div className="flex items-center gap-2">
+                                                    <div className="h-4 w-16 shimmer rounded"></div>
+                                                    <div className="h-4 w-12 shimmer rounded hidden sm:block"></div>
+                                                </div>
                                             </div>
                                         ))}
                                     </div>
@@ -550,6 +611,16 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                             ))}
                         </div>
                     </div>
+                </div>
+
+                {/* 모바일 하단 내비게이션 바 스켈레톤 */}
+                <div className="sm:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-slate-900/95 border-t border-slate-200/80 dark:border-slate-800 px-4 flex items-center justify-around">
+                    {[1, 2, 3, 4].map((i) => (
+                        <div key={i} className="flex flex-col items-center gap-1.5">
+                            <div className="w-5 h-5 shimmer rounded-md"></div>
+                            <div className="w-9 h-2.5 shimmer rounded"></div>
+                        </div>
+                    ))}
                 </div>
                 </div>
                 {showReset && (
@@ -1488,22 +1559,26 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                 setDraggedPanelId(null);
                 e.dataTransfer.effectAllowed = "move";
             };
-            const handleSectorDrop = (e, targetId) => {
+            const handleSectorDragOver = (e, targetId) => {
                 e.preventDefault();
-                if (!draggedSectorId || draggedSectorId === targetId) {
-                    setDraggedSectorId(null);
-                    setDraggedPanelId(null);
-                    return;
-                }
+                if (!draggedSectorId || draggedSectorId === targetId) return;
+                const now = Date.now();
+                const swapKey = `sec:${draggedSectorId}->${targetId}`;
+                if (lastSidebarSwapRef.current.key === swapKey && now - lastSidebarSwapRef.current.time < 180) return;
+                lastSidebarSwapRef.current = { key: swapKey, time: now };
+                captureSidebarFlipRects();
                 setSidebarSectorOrder(prev => {
                     const oldIdx = prev.findIndex(s => s.id === draggedSectorId);
                     const newIdx = prev.findIndex(s => s.id === targetId);
-                    if (oldIdx === -1 || newIdx === -1) return prev;
+                    if (oldIdx === -1 || newIdx === -1 || oldIdx === newIdx) return prev;
                     const newOrder = [...prev];
                     const [removed] = newOrder.splice(oldIdx, 1);
                     newOrder.splice(newIdx, 0, removed);
                     return newOrder;
                 });
+            };
+            const handleSectorDrop = (e, targetId) => {
+                e.preventDefault();
                 setDraggedSectorId(null);
                 setDraggedPanelId(null);
             };
@@ -1546,6 +1621,50 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
             const [diffData, setDiffData] = useState(null); // [추가] Diff 데이터
             const [syncConflict, setSyncConflict] = useState(null); // [추가] 로컬 vs 클라우드 동기화 충돌 해결 모달 상태
             const [isResolvingSyncConflict, setIsResolvingSyncConflict] = useState(false);
+            const [isQuickOnboardingOpen, setIsQuickOnboardingOpen] = useState(false); // [추가] 30초 빠른 온보딩 위저드 상태
+            const [showStockRebalanceMode, setShowStockRebalanceMode] = useState(false); // [추가] 종목표 무매도 신규자금 배분 모드
+            const [stockRebalanceBudget, setStockRebalanceBudget] = useState('100'); // [추가] 이번 달 신규 투입액 (만원)
+            const [stockListSort, setStockListSort] = useState('value_desc'); // [추가] 종목 리스트 정렬 (value_desc | value_asc | name_asc)
+            const stockListFlipContainerRef = useRef(null);
+            const stockFlipPrevRectsRef = useRef(new Map());
+            const sidebarNavRef = useRef(null);
+            const sidebarFlipRectsRef = useRef(new Map());
+            const lastSidebarSwapRef = useRef({ key: '', time: 0 });
+
+            const captureStockFlipRects = React.useCallback(() => {
+                const container = stockListFlipContainerRef.current;
+                if (!container) return;
+                const map = new Map();
+                container.querySelectorAll('[data-flip-ticker]').forEach((el) => {
+                    const key = el.getAttribute('data-flip-ticker');
+                    if (key) map.set(key, el.getBoundingClientRect().top);
+                });
+                stockFlipPrevRectsRef.current = map;
+            }, []);
+
+            const handleChangeStockSort = React.useCallback((nextSort) => {
+                if (nextSort === stockListSort) return;
+                captureStockFlipRects();
+                setStockListSort(nextSort);
+            }, [stockListSort, captureStockFlipRects]);
+
+            const captureSidebarFlipRects = React.useCallback(() => {
+                const nav = sidebarNavRef.current;
+                if (!nav) return;
+                const map = new Map();
+                nav.querySelectorAll('[data-sidebar-flip-id]').forEach((el) => {
+                    const key = el.getAttribute('data-sidebar-flip-id');
+                    if (key) map.set(key, el.getBoundingClientRect().top);
+                });
+                sidebarFlipRectsRef.current = map;
+            }, []);
+            const [isOnboardingBannerDismissed, setIsOnboardingBannerDismissed] = useState(() => {
+                try {
+                    return localStorage.getItem('assetDashboard_onboarding_dismissed') === '1' || localStorage.getItem('assetDashboard_onboarding_done') === '1';
+                } catch {
+                    return false;
+                }
+            });
             const [isGameModalOpen, setIsGameModalOpen] = useState(false); // [추가] 미니게임 모달 상태
             const [areModalsLoaded, setAreModalsLoaded] = useState(() => Boolean(window.SettingsModal));
             const [isGameLoaded, setIsGameLoaded] = useState(() => Boolean(window.RetirementGachaModal));
@@ -1787,6 +1906,46 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
             useEffect(() => {
                 localStorage.setItem('assetDashboardLayoutOrder', JSON.stringify(layoutOrder));
             }, [layoutOrder]);
+
+            React.useLayoutEffect(() => {
+                const prevMap = stockFlipPrevRectsRef.current;
+                const container = stockListFlipContainerRef.current;
+                if (!prevMap || prevMap.size === 0 || !container) return;
+                container.querySelectorAll('[data-flip-ticker]').forEach((el) => {
+                    const key = el.getAttribute('data-flip-ticker');
+                    const prevTop = key ? prevMap.get(key) : undefined;
+                    if (prevTop === undefined) return;
+                    const deltaY = prevTop - el.getBoundingClientRect().top;
+                    if (Math.abs(deltaY) > 1 && Math.abs(deltaY) < 600) {
+                        el.style.transition = 'none';
+                        el.style.transform = `translateY(${deltaY}px)`;
+                        el.getBoundingClientRect();
+                        el.style.transition = 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
+                        el.style.transform = '';
+                    }
+                });
+                stockFlipPrevRectsRef.current = new Map();
+            }, [stockListSort, assetCategoryFilter]);
+
+            React.useLayoutEffect(() => {
+                const prevMap = sidebarFlipRectsRef.current;
+                const nav = sidebarNavRef.current;
+                if (!prevMap || prevMap.size === 0 || !nav) return;
+                nav.querySelectorAll('[data-sidebar-flip-id]').forEach((el) => {
+                    const key = el.getAttribute('data-sidebar-flip-id');
+                    const prevTop = key ? prevMap.get(key) : undefined;
+                    if (prevTop === undefined) return;
+                    const deltaY = prevTop - el.getBoundingClientRect().top;
+                    if (Math.abs(deltaY) > 1 && Math.abs(deltaY) < 500) {
+                        el.style.transition = 'none';
+                        el.style.transform = `translateY(${deltaY}px)`;
+                        el.getBoundingClientRect();
+                        el.style.transition = 'transform 190ms cubic-bezier(0.22, 1, 0.36, 1)';
+                        el.style.transform = '';
+                    }
+                });
+                sidebarFlipRectsRef.current = new Map();
+            }, [layoutOrder, sidebarSectorOrder]);
 
             const [panelCollapseState, setPanelCollapseState] = useState(() => {
                 try {
@@ -2894,6 +3053,55 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                 }
             }
         }, [syncConflict, isResolvingSyncConflict, saveToCloud, resetAppData, addToast]);
+
+        const handleQuickOnboardingComplete = React.useCallback(({ appData: freshAppData, clearSampleHistory, openScreenshotAfter, summary }) => {
+            if (!freshAppData) return;
+            const now = new Date();
+            const today = freshAppData.baseDate || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+            const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:00`;
+
+            setIsDemoMode(false);
+            resetAppData(freshAppData);
+            originalUserDataRef.current = freshAppData;
+            setOriginalUserData(freshAppData);
+
+            try {
+                localStorage.removeItem('assetDashboard_pre_demo_backup');
+                localStorage.setItem('assetDashboardDataV3', JSON.stringify(freshAppData));
+                localStorage.setItem('assetDashboardLastUpdate', now.toISOString());
+                localStorage.setItem('assetDashboard_onboarding_done', '1');
+            } catch (e) {}
+
+            if (clearSampleHistory) {
+                const initialPoint = {
+                    date: today,
+                    time: timeStr,
+                    netWorth: summary?.net || 0,
+                    grossWorth: summary?.gross || 0,
+                    timestamp: now.getTime(),
+                    memo: '자산 플래너 시작'
+                };
+                setScenarios([]);
+                setReferenceScenarios([]);
+                setAssetHistory([initialPoint]);
+                try {
+                    localStorage.setItem('assetDashboardScenarios', JSON.stringify([]));
+                    localStorage.setItem('assetDashboardReferenceScenarios', JSON.stringify([]));
+                    localStorage.setItem('assetDashboardHistory', JSON.stringify([initialPoint]));
+                } catch (e) {}
+            }
+
+            setIsOnboardingBannerDismissed(true);
+            setIsQuickOnboardingOpen(false);
+            setActiveTab('input');
+            setSelectedMenuPanel('assets');
+            setActivePanel('assets');
+            addToast('✨ 내 자산 대시보드 초기 세팅이 완료되었습니다!', 'success');
+
+            if (openScreenshotAfter) {
+                setTimeout(() => setIsScreenshotModalOpen(true), 250);
+            }
+        }, [resetAppData, addToast]);
 
         const handleLogout = React.useCallback(async (skipSignOut = false) => {
             if (isProcessing.current) return;
@@ -4460,29 +4668,32 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                 e.dataTransfer.effectAllowed = "move";
             }, []);
 
-            const handlePanelDragOver = React.useCallback((e) => e.preventDefault(), []);
-
-            const handlePanelDrop = React.useCallback((e, targetId) => {
+            const handlePanelDragOver = React.useCallback((e, targetId) => {
                 e.preventDefault();
                 e.stopPropagation();
-                if (!draggedPanelId || draggedPanelId === targetId) {
-                    setDraggedPanelId(null);
-                    setDraggedSectorId(null);
-                    return;
-                }
-
+                if (!draggedPanelId || !targetId || draggedPanelId === targetId) return;
+                const now = Date.now();
+                const swapKey = `pnl:${draggedPanelId}->${targetId}`;
+                if (lastSidebarSwapRef.current.key === swapKey && now - lastSidebarSwapRef.current.time < 160) return;
+                lastSidebarSwapRef.current = { key: swapKey, time: now };
+                captureSidebarFlipRects();
                 setLayoutOrder(prev => {
                     const oldIndex = prev.indexOf(draggedPanelId);
                     const newIndex = prev.indexOf(targetId);
-                    if (oldIndex === -1 || newIndex === -1) return prev;
+                    if (oldIndex === -1 || newIndex === -1 || oldIndex === newIndex) return prev;
                     const newOrder = [...prev];
                     newOrder.splice(oldIndex, 1);
                     newOrder.splice(newIndex, 0, draggedPanelId);
                     return newOrder;
                 });
+            }, [draggedPanelId, captureSidebarFlipRects]);
+
+            const handlePanelDrop = React.useCallback((e) => {
+                e.preventDefault();
+                e.stopPropagation();
                 setDraggedPanelId(null);
                 setDraggedSectorId(null);
-            }, [draggedPanelId]);
+            }, []);
 
             useEffect(() => {
                 const clearSidebarDrag = () => {
@@ -6617,14 +6828,8 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                                             <span>오늘의 투자 성과 (전일 마감 대비)</span>
                                         </span>
                                         <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800/60 font-mono">
-                                            KST {todayStats.kstToday}
+                                            {todayStats.kstToday}
                                         </span>
-                                        {weatherInfo && (
-                                            <span className="text-[11px] font-black px-2 py-0.5 rounded-full bg-white/90 dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-700 shadow-sm flex items-center gap-1 text-slate-700 dark:text-slate-200 animate-in fade-in" title={weatherInfo.desc}>
-                                                <span>{weatherInfo.icon}</span>
-                                                <span>{weatherInfo.label}</span>
-                                            </span>
-                                        )}
                                     </div>
                                     <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
                                         {todayStats.linkedCount > 0 
@@ -6646,7 +6851,13 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                                                     ? 'text-blue-500 dark:text-blue-400' 
                                                     : 'text-slate-700 dark:text-slate-300'
                                         }`}>
-                                            {todayStats.totalTodayProfit > 0 ? '+' : ''}{formatNumber(todayStats.totalTodayProfit, displayMode)}만원
+                                            <AnimatedNumber
+                                                value={todayStats.totalTodayProfit}
+                                                displayMode={displayMode}
+                                                formatFn={formatNumber}
+                                                prefix={todayStats.totalTodayProfit > 0 ? '+' : ''}
+                                                suffix="만원"
+                                            />
                                         </div>
                                     </div>
                                     <div className="flex flex-col items-end gap-0.5">
@@ -6763,11 +6974,15 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                                                 ticker,
                                                 name: item.name || ticker,
                                                 category: defaultCategory,
-                                                totalValueManwon: 0
+                                                totalValueManwon: 0,
+                                                unitPriceKrw: curPrice
                                             });
                                         }
 
                                         const entry = tickerMap.get(ticker);
+                                        if (curPrice > 0 && (!entry.unitPriceKrw || curPrice > entry.unitPriceKrw)) {
+                                            entry.unitPriceKrw = curPrice;
+                                        }
                                         if (item.name && item.name.length > (entry.name || '').length) {
                                             entry.name = item.name;
                                         }
@@ -6797,7 +7012,13 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                                 return { ...item, weightPct };
                             });
 
-                            aggregatedList.sort((a, b) => b.totalValueManwon - a.totalValueManwon);
+                            if (stockListSort === 'value_asc') {
+                                aggregatedList.sort((a, b) => a.totalValueManwon - b.totalValueManwon);
+                            } else if (stockListSort === 'name_asc') {
+                                aggregatedList.sort((a, b) => String(a.name || a.ticker).localeCompare(String(b.name || b.ticker), 'ko'));
+                            } else {
+                                aggregatedList.sort((a, b) => b.totalValueManwon - a.totalValueManwon);
+                            }
 
                             // 카테고리별 합산 시 예수금 목적자금 연동 반영
                             const categoryTotals = { '지수': 0, '개별주': 0, '채권': 0, '코인': 0, '금': 0, '현금': 0 };
@@ -6821,6 +7042,82 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                                 return cat === assetCategoryFilter;
                             });
 
+                            // [신규] 무매도 신규자금 배분 (No-Sell Stock Rebalancing) 계산
+                            const stockOnlyList = aggregatedList.filter(i => !i.isAccountCash);
+                            const totalStockValManwon = stockOnlyList.reduce((s, i) => s + i.totalValueManwon, 0);
+                            const savedStockTargets = appData?.stockRebalanceTargets || {};
+                            const hasAnySavedStockTarget = stockOnlyList.some(i => Number(savedStockTargets[i.ticker]) > 0);
+                            const getEffectiveStockTarget = (item) => {
+                                if (hasAnySavedStockTarget) {
+                                    return Math.max(0, Number(savedStockTargets[item.ticker]) || 0);
+                                }
+                                return totalStockValManwon > 0 ? Number(((item.totalValueManwon / totalStockValManwon) * 100).toFixed(1)) : 0;
+                            };
+                            const stockTargetSum = stockOnlyList.reduce((s, i) => s + getEffectiveStockTarget(i), 0);
+                            const budgetManwon = Math.max(0, Number(stockRebalanceBudget) || 0);
+                            const projectedStockTotal = totalStockValManwon + budgetManwon;
+
+                            const stockRebalanceMap = new Map();
+                            let totalDeficitManwon = 0;
+                            const rawDeficits = stockOnlyList.map(item => {
+                                const targetPct = getEffectiveStockTarget(item);
+                                const normTarget = stockTargetSum > 0 ? (targetPct / stockTargetSum) : 0;
+                                const targetVal = projectedStockTotal * normTarget;
+                                const deficit = Math.max(0, targetVal - item.totalValueManwon);
+                                totalDeficitManwon += deficit;
+                                return { item, targetPct, deficit };
+                            });
+
+                            let totalPlannedBuyManwon = 0;
+                            rawDeficits.forEach(({ item, targetPct, deficit }) => {
+                                const allocManwon = (budgetManwon > 0 && totalDeficitManwon > 0)
+                                    ? budgetManwon * (deficit / totalDeficitManwon)
+                                    : 0;
+                                const unitPrice = Number(item.unitPriceKrw) || 0;
+                                const buyShares = unitPrice > 0 ? Math.floor((allocManwon * 10000) / unitPrice) : 0;
+                                const actualBuyManwon = unitPrice > 0 ? (buyShares * unitPrice) / 10000 : allocManwon;
+                                totalPlannedBuyManwon += actualBuyManwon;
+                                stockRebalanceMap.set(item.ticker, {
+                                    targetPct,
+                                    allocManwon,
+                                    buyShares,
+                                    actualBuyManwon,
+                                    unitPrice
+                                });
+                            });
+
+                            const handleUpdateStockTarget = (ticker, rawVal) => {
+                                const numVal = rawVal === '' ? 0 : Math.max(0, Math.min(100, parseFloat(rawVal) || 0));
+                                setAppData(prev => {
+                                    const base = { ...(prev.stockRebalanceTargets || {}) };
+                                    if (!hasAnySavedStockTarget) {
+                                        stockOnlyList.forEach(s => {
+                                            base[s.ticker] = totalStockValManwon > 0 ? Number(((s.totalValueManwon / totalStockValManwon) * 100).toFixed(1)) : 0;
+                                        });
+                                    }
+                                    base[ticker] = numVal;
+                                    return { ...prev, stockRebalanceTargets: base };
+                                });
+                            };
+
+                            const handleFillStockTargets = (mode) => {
+                                if (stockOnlyList.length === 0) return;
+                                const next = {};
+                                if (mode === 'equal') {
+                                    const eq = Number((100 / stockOnlyList.length).toFixed(1));
+                                    stockOnlyList.forEach((s, idx) => {
+                                        next[s.ticker] = idx === stockOnlyList.length - 1
+                                            ? Math.max(0, Number((100 - eq * (stockOnlyList.length - 1)).toFixed(1)))
+                                            : eq;
+                                    });
+                                } else {
+                                    stockOnlyList.forEach(s => {
+                                        next[s.ticker] = totalStockValManwon > 0 ? Number(((s.totalValueManwon / totalStockValManwon) * 100).toFixed(1)) : 0;
+                                    });
+                                }
+                                setAppData(prev => ({ ...prev, stockRebalanceTargets: next }));
+                            };
+
                             return (
                                 <div className="bg-white dark:bg-slate-800 rounded-2xl p-5 sm:p-6 border border-slate-200/90 dark:border-slate-700 shadow-sm space-y-5">
                                     {/* 헤더: 투자자산(총금액) 한눈에보기 & 예수금 목적자금 연동 토글 */}
@@ -6840,23 +7137,48 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                                             </p>
                                         </div>
 
-                                        {/* 우상단: 예수금 목적자금 연동 ON/OFF 토글 */}
-                                        <div className="flex items-center gap-2 self-start sm:self-auto bg-slate-100 dark:bg-slate-900/60 px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80">
-                                            <span className="text-xs font-black text-slate-700 dark:text-slate-200 flex items-center gap-1">
-                                                <span>🎯</span>
-                                                <span>예수금 목적자금 연동</span>
-                                            </span>
-                                            <button
-                                                type="button"
-                                                onClick={() => handleToggleIncludeCashInTargets(!includeCashInTargetSectors)}
-                                                className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all ${
-                                                    includeCashInTargetSectors
-                                                        ? 'bg-indigo-600 text-white shadow-sm'
-                                                        : 'bg-slate-300 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                                                }`}
-                                            >
-                                                {includeCashInTargetSectors ? 'ON' : 'OFF'}
-                                            </button>
+                                        {/* 우상단: 무매도 매수 배분 + 예수금 목적자금 연동 토글 */}
+                                        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                                            {stockOnlyList.length > 0 && (
+                                                <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-colors ${
+                                                    showStockRebalanceMode
+                                                        ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-700'
+                                                        : 'bg-slate-100 dark:bg-slate-900/60 border-slate-200/80 dark:border-slate-700/80'
+                                                }`}>
+                                                    <span className="text-xs font-black text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                                                        <span>🛒</span>
+                                                        <span>무매도 매수 배분</span>
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setShowStockRebalanceMode(prev => !prev)}
+                                                        className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all cursor-pointer ${
+                                                            showStockRebalanceMode
+                                                                ? 'bg-emerald-600 text-white shadow-sm'
+                                                                : 'bg-slate-300 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                                        }`}
+                                                    >
+                                                        {showStockRebalanceMode ? 'ON' : 'OFF'}
+                                                    </button>
+                                                </div>
+                                            )}
+                                            <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-900/60 px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80">
+                                                <span className="text-xs font-black text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                                                    <span>🎯</span>
+                                                    <span>예수금 목적자금 연동</span>
+                                                </span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleToggleIncludeCashInTargets(!includeCashInTargetSectors)}
+                                                    className={`px-2.5 py-1 rounded-lg text-[10px] font-black transition-all cursor-pointer ${
+                                                        includeCashInTargetSectors
+                                                            ? 'bg-indigo-600 text-white shadow-sm'
+                                                            : 'bg-slate-300 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                                    }`}
+                                                >
+                                                    {includeCashInTargetSectors ? 'ON' : 'OFF'}
+                                                </button>
+                                            </div>
                                         </div>
                                     </div>
 
@@ -6908,38 +7230,107 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
 
                                         {/* 우측: 컴팩트 종목 리스트 */}
                                         <div className="lg:col-span-7 space-y-2.5">
-                                            {/* 필터 탭 바 */}
-                                            <div className="flex items-center gap-1 overflow-x-auto pb-1 custom-scrollbar">
-                                                {[
-                                                    { id: 'ALL', label: '전체', count: aggregatedList.length },
-                                                    { id: '지수', label: '지수', count: aggregatedList.filter(i => { let c = i.category || '개별주'; if (i.isAccountCash && !includeCashInTargetSectors) c = '현금'; return c === '지수'; }).length },
-                                                    { id: '개별주', label: '개별주', count: aggregatedList.filter(i => { let c = i.category || '개별주'; if (i.isAccountCash && !includeCashInTargetSectors) c = '현금'; return c === '개별주'; }).length },
-                                                    { id: '채권', label: '채권', count: aggregatedList.filter(i => { let c = i.category || '개별주'; if (i.isAccountCash && !includeCashInTargetSectors) c = '현금'; return c === '채권'; }).length },
-                                                    { id: '코인', label: '코인', count: aggregatedList.filter(i => { let c = i.category || '개별주'; if (i.isAccountCash && !includeCashInTargetSectors) c = '현금'; return c === '코인'; }).length },
-                                                    { id: '금', label: '금', count: aggregatedList.filter(i => { let c = i.category || '개별주'; if (i.isAccountCash && !includeCashInTargetSectors) c = '현금'; return c === '금'; }).length },
-                                                    { id: '현금', label: '현금', count: aggregatedList.filter(i => { let c = i.category || '개별주'; if (i.isAccountCash && !includeCashInTargetSectors) c = '현금'; return c === '현금' || c === '원화' || c === '달러'; }).length }
-                                                ].map(tab => (
-                                                    <button
-                                                        key={tab.id}
-                                                        onClick={() => setAssetCategoryFilter(tab.id)}
-                                                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all whitespace-nowrap cursor-pointer ${
-                                                            assetCategoryFilter === tab.id
-                                                                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                                                                : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800'
-                                                        }`}
-                                                    >
-                                                        <span>{tab.label}</span>
-                                                        {tab.count > 0 && <span className="ml-1 text-[10px] opacity-70 font-mono">{tab.count}</span>}
-                                                    </button>
-                                                ))}
+                                            {/* 필터 탭 바 + 정렬 버튼 (FLIP 이동 애니메이션) */}
+                                            <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
+                                                <div className="flex items-center gap-1 overflow-x-auto custom-scrollbar">
+                                                    {[
+                                                        { id: 'ALL', label: '전체', count: aggregatedList.length },
+                                                        { id: '지수', label: '지수', count: aggregatedList.filter(i => { let c = i.category || '개별주'; if (i.isAccountCash && !includeCashInTargetSectors) c = '현금'; return c === '지수'; }).length },
+                                                        { id: '개별주', label: '개별주', count: aggregatedList.filter(i => { let c = i.category || '개별주'; if (i.isAccountCash && !includeCashInTargetSectors) c = '현금'; return c === '개별주'; }).length },
+                                                        { id: '채권', label: '채권', count: aggregatedList.filter(i => { let c = i.category || '개별주'; if (i.isAccountCash && !includeCashInTargetSectors) c = '현금'; return c === '채권'; }).length },
+                                                        { id: '코인', label: '코인', count: aggregatedList.filter(i => { let c = i.category || '개별주'; if (i.isAccountCash && !includeCashInTargetSectors) c = '현금'; return c === '코인'; }).length },
+                                                        { id: '금', label: '금', count: aggregatedList.filter(i => { let c = i.category || '개별주'; if (i.isAccountCash && !includeCashInTargetSectors) c = '현금'; return c === '금'; }).length },
+                                                        { id: '현금', label: '현금', count: aggregatedList.filter(i => { let c = i.category || '개별주'; if (i.isAccountCash && !includeCashInTargetSectors) c = '현금'; return c === '현금' || c === '원화' || c === '달러'; }).length }
+                                                    ].map(tab => (
+                                                        <button
+                                                            key={tab.id}
+                                                            onClick={() => { captureStockFlipRects(); setAssetCategoryFilter(tab.id); }}
+                                                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all whitespace-nowrap cursor-pointer ${
+                                                                assetCategoryFilter === tab.id
+                                                                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                                                                    : 'bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800'
+                                                            }`}
+                                                        >
+                                                            <span>{tab.label}</span>
+                                                            {tab.count > 0 && <span className="ml-1 text-[10px] opacity-70 font-mono">{tab.count}</span>}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                                <div className="flex items-center gap-1 shrink-0 bg-slate-100 dark:bg-slate-800/80 p-0.5 rounded-lg">
+                                                    {[
+                                                        { id: 'value_desc', label: '금액↓' },
+                                                        { id: 'value_asc', label: '금액↑' },
+                                                        { id: 'name_asc', label: '이름순' }
+                                                    ].map(opt => (
+                                                        <button
+                                                            key={opt.id}
+                                                            type="button"
+                                                            onClick={() => handleChangeStockSort(opt.id)}
+                                                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer ${
+                                                                stockListSort === opt.id
+                                                                    ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-2xs'
+                                                                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                                                            }`}
+                                                        >
+                                                            {opt.label}
+                                                        </button>
+                                                    ))}
+                                                </div>
                                             </div>
 
-                                            <div className="space-y-1.5 max-h-[300px] overflow-y-auto custom-scrollbar pr-1">
+                                            {/* 무매도 신규자금 배분 컨트롤 바 (토글 ON일 때만 표시) */}
+                                            {showStockRebalanceMode && stockOnlyList.length > 0 && (
+                                                <div className="p-2.5 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/25 border border-emerald-200/80 dark:border-emerald-800/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                                    <div className="flex items-center gap-2 flex-wrap">
+                                                        <span className="font-extrabold text-emerald-800 dark:text-emerald-300 text-[11px]">신규 투입액</span>
+                                                        <div className="flex items-center bg-white dark:bg-slate-900 rounded-lg border border-emerald-300/80 dark:border-emerald-700 px-2 py-0.5">
+                                                            <input
+                                                                type="number"
+                                                                min="0"
+                                                                step="10"
+                                                                value={stockRebalanceBudget}
+                                                                onChange={(e) => setStockRebalanceBudget(e.target.value)}
+                                                                className="w-16 text-right text-xs font-black text-slate-900 dark:text-white bg-transparent outline-none tabular-nums"
+                                                            />
+                                                            <span className="text-[10px] font-bold text-slate-400 ml-1">만원</span>
+                                                        </div>
+                                                        <span className={`text-[10px] font-black px-2 py-0.5 rounded-full tabular-nums ${
+                                                            Math.abs(stockTargetSum - 100) <= 0.5
+                                                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300'
+                                                                : 'bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300'
+                                                        }`}>
+                                                            목표합 {stockTargetSum.toFixed(1)}%
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleFillStockTargets('current')}
+                                                            className="px-2 py-1 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 cursor-pointer"
+                                                        >
+                                                            현재비중
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleFillStockTargets('equal')}
+                                                            className="px-2 py-1 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-50 cursor-pointer"
+                                                        >
+                                                            균등배분
+                                                        </button>
+                                                        <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 tabular-nums pl-1">
+                                                            실매수 {Math.round(totalPlannedBuyManwon).toLocaleString()}만 · 잔여 {Math.max(0, Math.round(budgetManwon - totalPlannedBuyManwon)).toLocaleString()}만
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            <div ref={stockListFlipContainerRef} className="space-y-1.5 max-h-[300px] overflow-y-auto custom-scrollbar pr-1">
                                                 {filteredList.map((item, idx) => {
                                                     const isEditing = !item.isAccountCash && editingTickerName?.ticker === item.ticker;
                                                     return (
                                                         <div 
-                                                            key={item.ticker} 
+                                                            key={item.ticker}
+                                                            data-flip-ticker={item.ticker}
                                                             className={`group flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl border transition-colors ${
                                                                 item.isAccountCash 
                                                                     ? 'bg-emerald-50/35 dark:bg-emerald-950/15 border-emerald-200/60 dark:border-emerald-800/40'
@@ -7021,13 +7412,52 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                                                                 </select>
                                                             </div>
 
-                                                            {/* 3. 인라인 비중 게이지 막대 */}
-                                                            <div className="hidden sm:block w-20 md:w-28 bg-slate-200/80 dark:bg-slate-700/60 h-2 rounded-full overflow-hidden flex-shrink-0">
-                                                                <div 
-                                                                    className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all" 
-                                                                    style={{ width: `${Math.min(100, item.weightPct * 3)}%` }}
-                                                                ></div>
-                                                            </div>
+                                                            {/* 3. 인라인 비중 게이지 막대 OR 무매도 목표비중·권장매수 컨트롤 */}
+                                                            {showStockRebalanceMode && !item.isAccountCash ? (() => {
+                                                                const rb = stockRebalanceMap.get(item.ticker) || { targetPct: 0, allocManwon: 0, buyShares: 0, actualBuyManwon: 0, unitPrice: 0 };
+                                                                return (
+                                                                    <div className="flex items-center gap-2 flex-shrink-0">
+                                                                        <div className="flex items-center bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-0.5" title="목표 비중 (%)">
+                                                                            <input
+                                                                                type="number"
+                                                                                min="0"
+                                                                                max="100"
+                                                                                step="1"
+                                                                                value={rb.targetPct}
+                                                                                onChange={(e) => handleUpdateStockTarget(item.ticker, e.target.value)}
+                                                                                className="w-10 text-right text-[11px] font-black text-slate-800 dark:text-slate-100 bg-transparent outline-none tabular-nums"
+                                                                            />
+                                                                            <span className="text-[10px] font-bold text-slate-400 ml-0.5">%</span>
+                                                                        </div>
+                                                                        <div className="w-24 sm:w-28 text-right tabular-nums">
+                                                                            {rb.buyShares > 0 ? (
+                                                                                <span className="inline-flex flex-col items-end">
+                                                                                    <span className="text-[11px] font-black text-emerald-600 dark:text-emerald-400">
+                                                                                        +{rb.buyShares.toLocaleString()}주 매수
+                                                                                    </span>
+                                                                                    <span className="text-[9px] font-bold text-slate-400">
+                                                                                        약 {Math.round(rb.actualBuyManwon).toLocaleString()}만
+                                                                                    </span>
+                                                                                </span>
+                                                                            ) : rb.allocManwon >= 0.5 ? (
+                                                                                <span className="inline-flex flex-col items-end">
+                                                                                    <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">1주 미만</span>
+                                                                                    <span className="text-[9px] font-bold text-slate-400">배정 {rb.allocManwon.toFixed(1)}만</span>
+                                                                                </span>
+                                                                            ) : (
+                                                                                <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500">비중 충족 · 유지</span>
+                                                                            )}
+                                                                        </div>
+                                                                    </div>
+                                                                );
+                                                            })() : (
+                                                                <div className="hidden sm:block w-20 md:w-28 bg-slate-200/80 dark:bg-slate-700/60 h-2 rounded-full overflow-hidden flex-shrink-0">
+                                                                    <div 
+                                                                        className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all" 
+                                                                        style={{ width: `${Math.min(100, item.weightPct * 3)}%` }}
+                                                                    ></div>
+                                                                </div>
+                                                            )}
 
                                                             {/* 4. 평가금액 및 비중 % */}
                                                             <div className="text-right flex-shrink-0 w-24 sm:w-28">
@@ -12802,9 +13232,21 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                                                     {isAdmin ? 'ADMIN' : (isPro ? 'PRO' : 'FREE')}
                                                 </span>
                                             </div>
-                                            <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                                                <span className={`w-1.5 h-1.5 rounded-full ${syncStatus === 'synced' ? 'bg-emerald-500' : syncStatus === 'syncing' ? 'bg-amber-400 animate-pulse' : syncStatus === 'error' ? 'bg-rose-500' : 'bg-slate-300'}`}></span>
-                                                <span>{syncStatus === 'synced' ? '클라우드 동기화 완료' : syncStatus === 'syncing' ? '동기화 중...' : syncStatus === 'error' ? '동기화 실패' : '동기화 대기'}</span>
+                                            <div className="flex items-center justify-between gap-2 pt-1">
+                                                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 min-w-0">
+                                                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${syncStatus === 'synced' ? 'bg-emerald-500' : syncStatus === 'syncing' ? 'bg-amber-400 animate-pulse' : syncStatus === 'error' ? 'bg-rose-500' : 'bg-slate-300'}`}></span>
+                                                    <span className="truncate">{syncStatus === 'synced' ? '클라우드 동기화 완료' : syncStatus === 'syncing' ? '동기화 중...' : syncStatus === 'error' ? '동기화 실패' : '동기화 대기'}</span>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => { setIsMobileDrawerOpen(false); handleLogout(); }}
+                                                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors shrink-0 cursor-pointer flex items-center gap-1"
+                                                >
+                                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                                                    </svg>
+                                                    <span>로그아웃</span>
+                                                </button>
                                             </div>
                                         </div>
                                     )}
@@ -12836,6 +13278,14 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                                         >
                                             <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" /><path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
                                             <span>스크린샷 자산 업데이트</span>
+                                        </button>
+                                        <button 
+                                            type="button"
+                                            onClick={() => { setIsMobileDrawerOpen(false); setIsQuickOnboardingOpen(true); }}
+                                            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 font-bold text-xs transition-colors text-left"
+                                        >
+                                            <span className="text-sm shrink-0">✨</span>
+                                            <span>30초 빠른 초기 세팅</span>
                                         </button>
                                         <button 
                                             type="button"
@@ -12987,21 +13437,22 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                     </nav>
 
                     {/* ===== 메인 콘텐츠 (풀-블리드 워크스페이스) ===== */}
-                    <div id="dashboard-content" className="w-full flex flex-col lg:flex-row min-h-[calc(100vh-3.25rem)] bg-transparent">
+                    <div id="dashboard-content" className="w-full max-w-full overflow-x-clip flex flex-col lg:flex-row min-h-[calc(100vh-3.25rem)] bg-transparent">
                         {/* 좌측 풀-높이 고정 슬림 사이드바 (접기 시 64px 아이콘 레일, 날씨 활성 시 반투명 글래스 투과) */}
                         <aside className={`hidden lg:flex lg:flex-col flex-shrink-0 border-r border-slate-200/80 dark:border-slate-800 py-3.5 transition-all duration-200 ${weatherEffectIntensity > 0 ? 'bg-white/62 dark:bg-slate-900/68 backdrop-blur-[2px]' : 'bg-white dark:bg-slate-900'} ${isSidebarCollapsed ? 'w-16 px-2' : 'w-60 px-3'}`}>
                             <div className="sticky top-16 flex flex-col justify-between min-h-[calc(100vh-5rem)] max-h-[calc(100vh-5rem)] overflow-y-auto custom-scrollbar space-y-3">
-                            {/* 1. 상단: 계층형 미니멀 내비게이션 메뉴 (SVG 라인 아이콘, 이모지 없음) */}
-                            <div className="space-y-3">
+                            {/* 1. 상단: 계층형 미니멀 내비게이션 메뉴 (SVG 라인 아이콘 · 드래그 시 실시간 자리 양보) */}
+                            <div ref={sidebarNavRef} className="space-y-3">
                                 {sidebarSectorOrder.map((sector, sIdx) => (
                                     <div 
-                                        key={sector.id} 
+                                        key={sector.id}
+                                        data-sidebar-flip-id={`sec-${sector.id}`}
                                         draggable="true"
                                         onDragStart={(e) => handleSectorDragStart(e, sector.id)}
                                         onDragEnd={() => { setDraggedSectorId(null); setDraggedPanelId(null); }}
-                                        onDragOver={(e) => e.preventDefault()}
+                                        onDragOver={(e) => handleSectorDragOver(e, sector.id)}
                                         onDrop={(e) => handleSectorDrop(e, sector.id)}
-                                        className={`transition-all ${sIdx !== 0 ? "pt-2.5 border-t border-slate-100 dark:border-slate-800" : ""} ${draggedSectorId === sector.id ? 'opacity-50 scale-95' : ''}`}
+                                        className={`transition-all ${sIdx !== 0 ? "pt-2.5 border-t border-slate-100 dark:border-slate-800" : ""} ${draggedSectorId === sector.id ? 'opacity-40 scale-98 ring-1 ring-indigo-400/60 rounded-xl' : ''}`}
                                     >
                                         {!isSidebarCollapsed && (
                                             <div 
@@ -13031,11 +13482,12 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                                                 const itemTitle = navLabels[id]?.title || (id === 'tools' ? '추가 기능' : '커뮤니티 광장');
                                                 return (
                                                 <button
-                                                    key={id} 
+                                                    key={id}
+                                                    data-sidebar-flip-id={`pnl-${id}`}
                                                     draggable="true"
                                                     onDragStart={(e) => handlePanelDragStart(e, id)}
                                                     onDragEnd={() => { setDraggedPanelId(null); setDraggedSectorId(null); }}
-                                                    onDragOver={handlePanelDragOver}
+                                                    onDragOver={(e) => handlePanelDragOver(e, id)}
                                                     onDrop={(e) => handlePanelDrop(e, id)}
                                                     onClick={() => {
                                                         setActiveTab(sector.id);
@@ -13216,7 +13668,38 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                             </div>
                         </aside>
 
-                        <div id="main-dashboard-panel" className={`flex-1 p-4 sm:p-6 space-y-6 min-w-0 transition-all duration-700 relative z-10 pb-36 sm:pb-8 ${editingPhase !== null ? 'm-3 rounded-2xl bg-white/40 dark:bg-gray-800/40 backdrop-blur-md ring-4 ring-indigo-500/30 shadow-[0_0_30px_rgba(99,102,241,0.15)]' : ''}`}>
+                        <div id="main-dashboard-panel" className={`flex-1 max-w-full overflow-x-clip p-4 sm:p-6 space-y-6 min-w-0 transition-all duration-700 relative z-10 pb-36 sm:pb-8 ${editingPhase !== null ? 'm-3 rounded-2xl bg-white/40 dark:bg-gray-800/40 backdrop-blur-md ring-4 ring-indigo-500/30 shadow-[0_0_30px_rgba(99,102,241,0.15)]' : ''}`}>
+                            {!verifiedEmail && !isOnboardingBannerDismissed && !isExporting && editingPhase === null && (
+                                <div className="rounded-2xl bg-gradient-to-r from-indigo-600 via-blue-600 to-indigo-700 text-white px-4 py-3 shadow-md shadow-indigo-500/15 flex flex-wrap items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                        <span className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center text-base shrink-0">✨</span>
+                                        <div className="min-w-0">
+                                            <div className="text-xs sm:text-sm font-black tracking-tight">샘플 포트폴리오로 둘러보는 중이신가요?</div>
+                                            <div className="text-[11px] text-indigo-100/90 truncate">월급과 보유 계좌만 체크하면 30초 만에 내 자산 대시보드로 깔끔하게 초기화할 수 있어요.</div>
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsQuickOnboardingOpen(true)}
+                                            className="px-3.5 py-1.5 rounded-xl bg-white text-indigo-700 hover:bg-indigo-50 text-xs font-black shadow-sm transition-all active:scale-95 cursor-pointer"
+                                        >
+                                            30초 만에 내 자산 시작 →
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setIsOnboardingBannerDismissed(true);
+                                                try { localStorage.setItem('assetDashboard_onboarding_dismissed', '1'); } catch (e) {}
+                                            }}
+                                            className="p-1.5 text-indigo-200 hover:text-white rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+                                            title="배너 닫기"
+                                        >
+                                            ✕
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
                             {activeTab === 'community' ? (
                                 <React.Suspense fallback={<div className="py-20 text-center text-sm font-bold text-slate-400 animate-pulse">커뮤니티 광장 불러오는 중...</div>}>
                                     <CommunityView
@@ -13663,6 +14146,34 @@ const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsE
                         onCancel={() => { setIsPasswordPromptOpen(false); pendingCiphertext.current = null; setSyncStatus('error'); addToast('비밀번호 입력이 취소되었습니다. 로컬 데이터 모드로 동작합니다.', 'warning'); }}
                         onReset={handlePasswordReset}
                     />}
+                    {isQuickOnboardingOpen && (
+                        <React.Suspense fallback={null}>
+                            <QuickOnboardingModal
+                                isOpen={isQuickOnboardingOpen}
+                                onClose={() => setIsQuickOnboardingOpen(false)}
+                                onComplete={handleQuickOnboardingComplete}
+                                hasExistingUserData={Boolean(verifiedEmail) || (localStorage.getItem('assetDashboard_onboarding_done') === '1')}
+                                onBackupCurrent={() => {
+                                    try {
+                                        const todayStr = new Date().toISOString().slice(0, 10);
+                                        const snapshot = { appData: appDataRef.current, scenarios: scenariosRef.current, assetHistory: assetHistoryRef.current };
+                                        const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
+                                        const url = URL.createObjectURL(blob);
+                                        const a = document.createElement('a');
+                                        a.href = url;
+                                        a.download = `asset_backup_before_reset_${todayStr}.json`;
+                                        document.body.appendChild(a);
+                                        a.click();
+                                        document.body.removeChild(a);
+                                        URL.revokeObjectURL(url);
+                                        addToast('기존 데이터를 JSON 파일로 백업했습니다.', 'success');
+                                    } catch (e) {
+                                        addToast('백업 파일 생성 중 오류가 발생했습니다.', 'error');
+                                    }
+                                }}
+                            />
+                        </React.Suspense>
+                    )}
                     {syncConflict && (
                         <div className="fixed inset-0 z-[130] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
                             <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">

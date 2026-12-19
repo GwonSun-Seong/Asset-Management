@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import AnimatedNumber from './AnimatedNumber';
 
 const AssetSummaryCard = (props) => {
     const {
@@ -193,21 +194,21 @@ const AssetSummaryCard = (props) => {
             {/* 4열 고밀도 KPI 스트립 (순자산 / 현재 총자산 / 예상 자산 / 총부채) */}
             <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 divide-x divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900">
                 {/* 1. 순자산 (자기자본) */}
-                <div className="p-3.5 sm:p-4 flex flex-col justify-between">
-                    <div className="flex items-center justify-between gap-1 mb-1">
-                        <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400">{isEditing ? '가상 순자산' : '순자산 (자기자본)'}</span>
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 tabular-nums">
+                <div className="p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
+                    <div className="flex items-center justify-between gap-1 mb-1 min-w-0">
+                        <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400 truncate">{isEditing ? '가상 순자산' : '순자산 (자기자본)'}</span>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 tabular-nums shrink-0">
                             비율 {formatPercent(netRatioPct)}%
                         </span>
                     </div>
-                    <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
-                        {formatNumber(calculation.currentNet, displayMode)}
+                    <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight truncate">
+                        <AnimatedNumber value={calculation.currentNet} displayMode={displayMode} formatFn={formatNumber} />
                         <span className="text-xs font-bold text-slate-400 ml-0.5">만원</span>
                     </div>
                     <div className="mt-2 space-y-1">
                         <div className="flex items-center justify-between text-[10px] text-slate-400 font-semibold">
-                            <span>{targetAmount > 0 ? `목표 ${formatNumber(targetAmount, displayMode)}만 대비` : '자기자본 비율'}</span>
-                            <span className="font-mono font-bold text-blue-600 dark:text-blue-400">{formatPercent(targetProgressPct)}%</span>
+                            <span className="truncate">{targetAmount > 0 ? `목표 ${formatNumber(targetAmount, displayMode)}만 대비` : '자기자본 비율'}</span>
+                            <span className="font-mono font-bold text-blue-600 dark:text-blue-400 shrink-0">{formatPercent(targetProgressPct)}%</span>
                         </div>
                         <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                             <div className="h-full bg-blue-600 rounded-full transition-all duration-500" style={{ width: `${targetProgressPct}%` }} />
@@ -216,37 +217,37 @@ const AssetSummaryCard = (props) => {
                 </div>
 
                 {/* 2. 현재 총자산 */}
-                <div className="p-3.5 sm:p-4 flex flex-col justify-between">
-                    <div className="flex items-center justify-between gap-1 mb-1">
-                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">{isEditing ? '가상 총자산' : '현재 총자산'}</span>
-                        <span className="text-[10px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
+                <div className="p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
+                    <div className="flex items-center justify-between gap-1 mb-1 min-w-0">
+                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">{isEditing ? '가상 총자산' : '현재 총자산'}</span>
+                        <span className="text-[10px] font-bold text-slate-400 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded shrink-0">
                             계좌 {totalAccountCount}건
                         </span>
                     </div>
-                    <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight flex items-center gap-1.5">
-                        <span>{formatNumber(calculation.currentGross, displayMode)}</span>
-                        <span className="text-xs font-bold text-slate-400">만원</span>
-                        {isCalculating && !isPlaying && <span className="w-3 h-3 border-2 border-blue-500 border-t-transparent rounded-full animate-spin" />}
+                    <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight flex items-center gap-1.5 min-w-0">
+                        <span className="truncate"><AnimatedNumber value={calculation.currentGross} displayMode={displayMode} formatFn={formatNumber} /></span>
+                        <span className="text-xs font-bold text-slate-400 shrink-0">만원</span>
+                        {isCalculating && !isPlaying && <span className="w-3 h-3 border-2 border-blue-500 border-t-transparent rounded-full animate-spin shrink-0" />}
                     </div>
-                    <div className="text-[11px] text-slate-400 mt-1.5 flex items-center justify-between tabular-nums">
-                        <span>월 고정수입 {formatNumber(monthlySalary, displayMode)}만</span>
-                        <span className="text-emerald-600 dark:text-emerald-400 font-bold text-[10px]">실시간 합산</span>
+                    <div className="text-[11px] text-slate-400 mt-1.5 flex items-center justify-between gap-1 tabular-nums min-w-0">
+                        <span className="truncate">월 고정수입 {formatNumber(monthlySalary, displayMode)}만</span>
+                        <span className="text-emerald-600 dark:text-emerald-400 font-bold text-[10px] shrink-0">실시간 합산</span>
                     </div>
                 </div>
 
                 {/* 3. N개월 후 예상 */}
                 {!isEditing ? (
-                    <div className="p-3.5 sm:p-4 flex flex-col justify-between">
-                        <div className="flex items-center justify-between gap-1 mb-1">
+                    <div className="p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
+                        <div className="flex items-center justify-between gap-1 mb-1 min-w-0">
                             <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">{projectionMonths}개월 후 예상</span>
                             <span className="text-[10px] text-slate-400 font-mono shrink-0">{getProjectedDate()}</span>
                         </div>
-                        <div className="flex items-center justify-between gap-2">
-                            <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
-                                {formatNumber(calculation.projectedGross, displayMode)}
+                        <div className="flex items-center justify-between gap-2 min-w-0">
+                            <div className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight truncate">
+                                <AnimatedNumber value={calculation.projectedGross} displayMode={displayMode} formatFn={formatNumber} />
                                 <span className="text-xs font-bold text-slate-400 ml-0.5">만원</span>
                             </div>
-                            <svg className="w-10 h-6 shrink-0" viewBox="0 0 40 24" fill="none">
+                            <svg className="w-10 h-6 shrink-0 hidden sm:block" viewBox="0 0 40 24" fill="none">
                                 <path
                                     d={calculation.growth >= 0 ? 'M2 20 Q 16 17, 24 10 T 38 3' : 'M2 4 Q 16 8, 24 15 T 38 20'}
                                     stroke={calculation.growth >= 0 ? '#10b981' : '#ef4444'}
@@ -265,21 +266,21 @@ const AssetSummaryCard = (props) => {
                 ) : <div className="p-4" />}
 
                 {/* 4. 총부채 · 대출 */}
-                <div className="p-3.5 sm:p-4 flex flex-col justify-between">
-                    <div className="flex items-center justify-between gap-1 mb-1">
-                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">총부채 · 대출</span>
-                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${totalLoanAmt > 0 ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400' : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'}`}>
+                <div className="p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
+                    <div className="flex items-center justify-between gap-1 mb-1 min-w-0">
+                        <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 truncate">총부채 · 대출</span>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${totalLoanAmt > 0 ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400' : 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'}`}>
                             {totalLoanAmt > 0 ? `대출 ${loanList.length}건` : '무부채'}
                         </span>
                     </div>
-                    <div className={`text-xl sm:text-2xl font-black tabular-nums tracking-tight ${totalLoanAmt > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
-                        {formatNumber(totalLoanAmt, displayMode)}
+                    <div className={`text-xl sm:text-2xl font-black tabular-nums tracking-tight truncate ${totalLoanAmt > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-slate-900 dark:text-white'}`}>
+                        <AnimatedNumber value={totalLoanAmt} displayMode={displayMode} formatFn={formatNumber} />
                         <span className="text-xs font-bold text-slate-400 ml-0.5">만원</span>
                     </div>
-                    <div className="text-[11px] mt-1.5 flex items-center justify-between tabular-nums text-slate-400">
-                        <span>부채비율 {calculation.currentGross > 0 ? formatPercent((totalLoanAmt / calculation.currentGross) * 100) : '0.0'}%</span>
+                    <div className="text-[11px] mt-1.5 flex items-center justify-between gap-1 tabular-nums text-slate-400 min-w-0">
+                        <span className="truncate">부채비율 {calculation.currentGross > 0 ? formatPercent((totalLoanAmt / calculation.currentGross) * 100) : '0.0'}%</span>
                         {totalLoanAmt > 0 && (
-                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300">
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 shrink-0">
                                 평균 금리 {avgLoanRate.toFixed(2)}%
                             </span>
                         )}

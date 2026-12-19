@@ -1,5 +1,6 @@
 // config.js - 폰트와 색깔 정보 관리 파일
 
+window.tailwind = window.tailwind || {};
 window.tailwind.config = {
     darkMode: 'class',
     theme: {

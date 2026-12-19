@@ -517,6 +517,15 @@ window.SettingsModal = ({
     const [pushLoading, setPushLoading] = React.useState(false);
     const [deviceTokens, setDeviceTokens] = React.useState([]);
     const [settingsTab, setSettingsTab] = React.useState('display');
+    const [settingsSlideDir, setSettingsSlideDir] = React.useState('right');
+    const settingsTabOrder = ['display', 'data', 'security'];
+    const handleSwitchSettingsTab = (nextId) => {
+        if (nextId === settingsTab) return;
+        const curIdx = settingsTabOrder.indexOf(settingsTab);
+        const nextIdx = settingsTabOrder.indexOf(nextId);
+        setSettingsSlideDir(nextIdx >= curIdx ? 'right' : 'left');
+        setSettingsTab(nextId);
+    };
 
     React.useEffect(() => {
         if (isOpen) {
@@ -607,9 +616,10 @@ window.SettingsModal = ({
             setPushLoading(false);
         }
     };
-    const showDisplay = settingsTab === 'display' || settingsTab === 'all';
-    const showData = settingsTab === 'data' || settingsTab === 'all';
-    const showSecurity = settingsTab === 'security' || settingsTab === 'all';
+    const showDisplay = settingsTab === 'display';
+    const showData = settingsTab === 'data';
+    const showSecurity = settingsTab === 'security';
+    const slideAnimClass = `animate-in fade-in ${settingsSlideDir === 'right' ? 'slide-in-from-right' : 'slide-in-from-left'} duration-200`;
 
     return (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[100] p-3 sm:p-4">
@@ -617,8 +627,12 @@ window.SettingsModal = ({
                 {/* 1. 고정 헤더 */}
                 <div className="p-4 sm:p-5 border-b dark:border-gray-700 flex justify-between items-center bg-gray-50/90 dark:bg-gray-800/90 backdrop-blur-sm shrink-0">
                     <div className="flex items-center gap-2">
-                        <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white flex items-center gap-1.5">
-                            <span>⚙️</span> 앱 설정
+                        <h3 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                            <svg className="w-5 h-5 text-slate-600 dark:text-slate-300" fill="none" stroke="currentColor" strokeWidth="1.9" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                            </svg>
+                            <span>앱 설정</span>
                         </h3>
                         {isPro && (
                             <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">
@@ -628,46 +642,93 @@ window.SettingsModal = ({
                     </div>
                     <button 
                         onClick={onClose} 
-                        className="p-1.5 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+                        className="p-1.5 rounded-lg text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors cursor-pointer"
                         title="닫기"
                     >
                         ✕
                     </button>
                 </div>
 
-                {/* 2. 카테고리 탭 (상단 고정) */}
-                <div className="px-3 sm:px-5 py-2.5 border-b dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/40 flex gap-2 shrink-0 overflow-x-auto">
-                    {[
-                        { id: 'display', label: '🎨 화면·효과' },
-                        { id: 'data', label: '🔔 알림·데이터' },
-                        { id: 'security', label: '🔐 보안·계정' },
-                        { id: 'all', label: '전체 보기' }
-                    ].map(tab => (
+                {/* 2. 카테고리 탭 (상단 고정 · 깔끔한 SVG 라인 아이콘 · 전체 보기 제거) */}
+                <div className="px-3 sm:px-5 py-2.5 border-b dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/40 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
+                    <div className="flex gap-2">
+                        {[
+                            {
+                                id: 'display',
+                                label: '화면 · 효과',
+                                icon: (
+                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                                    </svg>
+                                )
+                            },
+                            {
+                                id: 'data',
+                                label: '알림 · 데이터',
+                                icon: (
+                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                                    </svg>
+                                )
+                            },
+                            {
+                                id: 'security',
+                                label: '보안 · 계정',
+                                icon: (
+                                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                                    </svg>
+                                )
+                            }
+                        ].map(tab => (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => handleSwitchSettingsTab(tab.id)}
+                                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1.5 cursor-pointer ${
+                                    settingsTab === tab.id
+                                        ? 'bg-indigo-600 text-white shadow-sm'
+                                        : 'text-gray-600 dark:text-gray-400 hover:bg-gray-200/80 dark:hover:bg-gray-700/60'
+                                }`}
+                            >
+                                {tab.icon}
+                                <span>{tab.label}</span>
+                            </button>
+                        ))}
+                    </div>
+                    <div className="hidden sm:flex items-center gap-1 shrink-0">
                         <button
-                            key={tab.id}
                             type="button"
-                            onClick={() => setSettingsTab(tab.id)}
-                            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
-                                settingsTab === tab.id
-                                    ? 'bg-indigo-600 text-white shadow-sm'
-                                    : 'text-gray-600 dark:text-gray-400 hover:bg-gray-200/80 dark:hover:bg-gray-700/60'
-                            }`}
+                            disabled={settingsTabOrder.indexOf(settingsTab) <= 0}
+                            onClick={() => {
+                                const idx = settingsTabOrder.indexOf(settingsTab);
+                                if (idx > 0) handleSwitchSettingsTab(settingsTabOrder[idx - 1]);
+                            }}
+                            className="px-2 py-1 rounded-lg text-[11px] font-bold text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-700 disabled:opacity-30 cursor-pointer transition-colors"
+                            title="이전 설정 탭"
                         >
-                            {tab.label}
+                            ← 이전
                         </button>
-                    ))}
+                        <button
+                            type="button"
+                            disabled={settingsTabOrder.indexOf(settingsTab) >= settingsTabOrder.length - 1}
+                            onClick={() => {
+                                const idx = settingsTabOrder.indexOf(settingsTab);
+                                if (idx < settingsTabOrder.length - 1) handleSwitchSettingsTab(settingsTabOrder[idx + 1]);
+                            }}
+                            className="px-2 py-1 rounded-lg text-[11px] font-bold text-slate-500 hover:bg-slate-200/70 dark:hover:bg-slate-700 disabled:opacity-30 cursor-pointer transition-colors"
+                            title="다음 설정 탭"
+                        >
+                            다음 →
+                        </button>
+                    </div>
                 </div>
 
-                {/* 3. 모바일/PC 반응형 스크롤 바디 (PC에서는 2열 그리드로 시원하게 배치) */}
-                <div className="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1 overscroll-contain">
+                {/* 3. 모바일/PC 반응형 스크롤 바디 (좌우 슬라이드 전환) */}
+                <div className="p-4 sm:p-6 overflow-y-auto overflow-x-hidden space-y-6 flex-1 overscroll-contain">
                     {/* [카테고리 1] 화면·효과 */}
                     {showDisplay && (
-                        <div className="space-y-4 animate-in fade-in duration-200">
-                            {settingsTab === 'all' && (
-                                <div className="flex items-center gap-2 pb-1 border-b dark:border-gray-700">
-                                    <span className="text-xs font-black text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1 rounded-lg">🎨 화면·효과 설정</span>
-                                </div>
-                            )}
+                        <div key="tab-display" className={`space-y-4 ${slideAnimClass}`}>
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 {/* 테마 설정 카드 */}
@@ -915,12 +976,7 @@ window.SettingsModal = ({
 
                     {/* [카테고리 2] 알림·데이터 */}
                     {showData && (
-                        <div className="space-y-4 animate-in fade-in duration-200">
-                            {settingsTab === 'all' && (
-                                <div className="flex items-center gap-2 pb-1 border-b dark:border-gray-700">
-                                    <span className="text-xs font-black text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1 rounded-lg">🔔 알림·데이터 설정</span>
-                                </div>
-                            )}
+                        <div key="tab-data" className={`space-y-4 ${slideAnimClass}`}>
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 {/* 좌측 칼럼: 실시간 푸시 알림 및 기기 목록 */}
@@ -1075,12 +1131,7 @@ window.SettingsModal = ({
 
                     {/* [카테고리 3] 보안·계정 */}
                     {showSecurity && (
-                        <div className="space-y-4 animate-in fade-in duration-200">
-                            {settingsTab === 'all' && (
-                                <div className="flex items-center gap-2 pb-1 border-b dark:border-gray-700">
-                                    <span className="text-xs font-black text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1 rounded-lg">🔐 보안·계정 설정</span>
-                                </div>
-                            )}
+                        <div key="tab-security" className={`space-y-4 ${slideAnimClass}`}>
 
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 {/* 좌측 칼럼: 데이터 보안 & 로그아웃 정책 */}
@@ -1785,7 +1836,25 @@ window.StockLinkModal = ({ isOpen, onClose, asset, onSave }) => {
         };
     }, [baseAmount, linkedItems, fxRate]);
 
+    const stockLinkDesktopBodyRef = React.useRef(null);
+    const stockLinkMobileListRef = React.useRef(null);
+    const stockLinkFlipPrevRef = React.useRef(new Map());
+
+    const captureStockLinkFlipRects = () => {
+        const container = (stockLinkDesktopBodyRef.current && stockLinkDesktopBodyRef.current.offsetParent !== null)
+            ? stockLinkDesktopBodyRef.current
+            : stockLinkMobileListRef.current;
+        if (!container) return;
+        const map = new Map();
+        container.querySelectorAll('[data-stock-flip-id]').forEach((el) => {
+            const key = el.getAttribute('data-stock-flip-id');
+            if (key) map.set(key, el.getBoundingClientRect().top);
+        });
+        stockLinkFlipPrevRef.current = map;
+    };
+
     const handleSort = (field) => {
+        captureStockLinkFlipRects();
         if (sortField === field) {
             setSortDirection(prev => prev === 'asc' ? 'desc' : 'asc');
         } else {
@@ -1793,6 +1862,29 @@ window.StockLinkModal = ({ isOpen, onClose, asset, onSave }) => {
             setSortDirection('asc');
         }
     };
+
+    React.useLayoutEffect(() => {
+        const prevMap = stockLinkFlipPrevRef.current;
+        if (!prevMap || prevMap.size === 0) return;
+        const container = (stockLinkDesktopBodyRef.current && stockLinkDesktopBodyRef.current.offsetParent !== null)
+            ? stockLinkDesktopBodyRef.current
+            : stockLinkMobileListRef.current;
+        if (!container) return;
+        container.querySelectorAll('[data-stock-flip-id]').forEach((el) => {
+            const key = el.getAttribute('data-stock-flip-id');
+            const prevTop = key ? prevMap.get(key) : undefined;
+            if (prevTop === undefined) return;
+            const deltaY = prevTop - el.getBoundingClientRect().top;
+            if (Math.abs(deltaY) > 1 && Math.abs(deltaY) < 900) {
+                el.style.transition = 'none';
+                el.style.transform = `translateY(${deltaY}px)`;
+                el.getBoundingClientRect();
+                el.style.transition = 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
+                el.style.transform = '';
+            }
+        });
+        stockLinkFlipPrevRef.current = new Map();
+    }, [sortField, sortDirection]);
 
     const sortedItemsWithMeta = useMemo(() => {
         if (!itemsWithMeta) return [];
@@ -2588,7 +2680,7 @@ window.StockLinkModal = ({ isOpen, onClose, asset, onSave }) => {
                                         <th className="pb-2 pr-4"></th>
                                     </tr>
                                 </thead>
-                                <tbody>
+                                <tbody ref={stockLinkDesktopBodyRef}>
                                     {sortedItemsWithMeta.map((item) => {
                                         const isProfit = item.profitManwon >= 0;
                                         const isTossConfigured = !!localStorage.getItem('toss_client_id') && !!localStorage.getItem('toss_client_secret');
@@ -2602,7 +2694,7 @@ window.StockLinkModal = ({ isOpen, onClose, asset, onSave }) => {
                                         
                                         return (
                                         <React.Fragment key={item.id}>
-                                            <tr className={`${
+                                            <tr data-stock-flip-id={String(item.id)} className={`${
                                                 needsAvgPriceCheck
                                                     ? 'bg-amber-50/90 dark:bg-amber-950/30 ring-1 ring-amber-400 dark:ring-amber-600/80'
                                                     : 'bg-slate-50 dark:bg-slate-900/40 hover:bg-indigo-50/50 dark:hover:bg-indigo-900/10'
@@ -2879,7 +2971,7 @@ window.StockLinkModal = ({ isOpen, onClose, asset, onSave }) => {
                         </div>
 
                         {/* 모바일 전용 카드 리스트 (md 미만 - 좌우 스크롤 없이 한눈에 카드 뷰) */}
-                        <div className="block md:hidden space-y-2.5">
+                        <div ref={stockLinkMobileListRef} className="block md:hidden space-y-2.5">
                             {sortedItemsWithMeta.map((item) => {
                                 const isProfit = item.profitManwon >= 0;
                                 const isTossConfigured = !!localStorage.getItem('toss_client_id') && !!localStorage.getItem('toss_client_secret');
@@ -2893,7 +2985,7 @@ window.StockLinkModal = ({ isOpen, onClose, asset, onSave }) => {
                                 const isAvgPriceUpdated = isSharesChanged && (!isAvgPriceUnchanged || item._avgPriceConfirmed);
 
                                 return (
-                                    <div key={item.id} className={`p-3.5 rounded-2xl border shadow-sm space-y-2.5 ${
+                                    <div key={item.id} data-stock-flip-id={String(item.id)} className={`p-3.5 rounded-2xl border shadow-sm space-y-2.5 ${
                                         needsAvgPriceCheck
                                             ? 'bg-amber-50/90 dark:bg-amber-950/30 border-amber-400 dark:border-amber-600/80 ring-1 ring-amber-400/50'
                                             : 'bg-slate-50 dark:bg-slate-900/50 border-slate-200/80 dark:border-slate-800'

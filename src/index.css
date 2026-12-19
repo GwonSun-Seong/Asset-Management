@@ -1,0 +1,40 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html, body {
+    overflow-x: clip;
+    max-width: 100vw;
+  }
+}
+
+@layer utilities {
+  @keyframes twAnimateIn {
+    from {
+      opacity: var(--tw-enter-opacity, 1);
+      transform: translate3d(var(--tw-enter-translate-x, 0), var(--tw-enter-translate-y, 0), 0) scale(var(--tw-enter-scale, 1));
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+  .animate-in {
+    animation-name: twAnimateIn;
+    animation-duration: 220ms;
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    animation-fill-mode: both;
+  }
+  .fade-in { --tw-enter-opacity: 0; }
+  .zoom-in { --tw-enter-scale: 0.96; }
+  .zoom-in-95 { --tw-enter-scale: 0.95; }
+  .slide-in-from-top { --tw-enter-translate-y: -12px; }
+  .slide-in-from-bottom-2 { --tw-enter-translate-y: 8px; }
+  .slide-in-from-bottom-4 { --tw-enter-translate-y: 16px; }
+  .slide-in-from-right { --tw-enter-translate-x: 24px; }
+  .slide-in-from-left { --tw-enter-translate-x: -24px; }
+  .duration-200 { animation-duration: 200ms; }
+  .duration-300 { animation-duration: 300ms; }
+  .duration-500 { animation-duration: 500ms; }
+}
