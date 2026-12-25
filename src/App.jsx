@@ -2341,23 +2341,30 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                     if (el) observer.observe(el);
                 });
 
-                // [추가] 하단 도달 감지 리스너 (마지막 섹션 볼드 처리용)
+                // [최적화] 하단 도달 감지 리스너 (passive + rAF 스로틀 + 동일 상태 리렌더 차단)
+                let scrollRafId = null;
                 const handleScrollCheck = () => {
-                    const isAtBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 20;
-                    if (isAtBottom) {
-                        const currentVisiblePanels = layoutOrder.filter(id => 
-                            id === 'summary' || (TAB_MAPPING[activeTab] && TAB_MAPPING[activeTab].includes(id))
-                        );
-                        if (currentVisiblePanels.length > 0) {
-                            setActivePanel(currentVisiblePanels[currentVisiblePanels.length - 1]);
+                    if (scrollRafId !== null) return;
+                    scrollRafId = requestAnimationFrame(() => {
+                        scrollRafId = null;
+                        const isAtBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 20;
+                        if (isAtBottom) {
+                            const currentVisiblePanels = layoutOrder.filter(id => 
+                                id === 'summary' || (TAB_MAPPING[activeTab] && TAB_MAPPING[activeTab].includes(id))
+                            );
+                            if (currentVisiblePanels.length > 0) {
+                                const lastId = currentVisiblePanels[currentVisiblePanels.length - 1];
+                                setActivePanel(prev => (prev === lastId ? prev : lastId));
+                            }
                         }
-                    }
+                    });
                 };
 
-                window.addEventListener('scroll', handleScrollCheck);
+                window.addEventListener('scroll', handleScrollCheck, { passive: true });
                 return () => {
                     observer.disconnect();
                     window.removeEventListener('scroll', handleScrollCheck);
+                    if (scrollRafId !== null) cancelAnimationFrame(scrollRafId);
                 };
             }, [layoutOrder, activeTab, isLoading]);
 
@@ -13139,7 +13146,7 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                             </div>
                         </div>
                     )}
-                    <div className="sticky top-0 z-50 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800">
+                    <div className="sticky top-0 z-50 bg-white dark:bg-slate-900 border-b border-slate-200/80 dark:border-slate-800">
                         <div className="w-full px-4 sm:px-6">
                             <div className="flex justify-between items-center h-13 gap-3">
                                 <div className="flex items-center gap-3 flex-shrink-0 min-w-0">
@@ -13472,7 +13479,7 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                     </nav>
 
                     {/* ===== 메인 콘텐츠 (풀-블리드 워크스페이스) ===== */}
-                    <div id="dashboard-content" className="w-full max-w-full overflow-x-clip flex flex-col lg:flex-row min-h-[calc(100vh-3.25rem)] bg-transparent">
+                    <div id="dashboard-content" className="w-full flex flex-col lg:flex-row min-h-[calc(100vh-3.25rem)] bg-transparent">
                         {/* 좌측 풀-높이 고정 슬림 사이드바 (접기 시 64px 아이콘 레일, 날씨 활성 시 반투명 글래스 투과) */}
                         <aside className={`hidden lg:flex lg:flex-col flex-shrink-0 border-r border-slate-200/80 dark:border-slate-800 py-3.5 transition-all duration-200 ${weatherEffectIntensity > 0 ? 'bg-white/62 dark:bg-slate-900/68 backdrop-blur-[2px]' : 'bg-white dark:bg-slate-900'} ${isSidebarCollapsed ? 'w-16 px-2' : 'w-60 px-3'}`}>
                             <div className="sticky top-16 flex flex-col justify-between min-h-[calc(100vh-5rem)] max-h-[calc(100vh-5rem)] overflow-y-auto custom-scrollbar space-y-3">
@@ -13703,7 +13710,7 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                             </div>
                         </aside>
 
-                        <div id="main-dashboard-panel" className={`flex-1 max-w-full overflow-x-clip p-4 sm:p-6 space-y-6 min-w-0 transition-all duration-700 relative z-10 pb-36 sm:pb-8 ${editingPhase !== null ? 'm-3 rounded-2xl bg-white/40 dark:bg-gray-800/40 backdrop-blur-md ring-4 ring-indigo-500/30 shadow-[0_0_30px_rgba(99,102,241,0.15)]' : ''}`}>
+                        <div id="main-dashboard-panel" className={`flex-1 p-4 sm:p-6 space-y-6 min-w-0 transition-colors duration-300 relative z-10 pb-36 sm:pb-8 ${editingPhase !== null ? 'm-3 rounded-2xl bg-white/40 dark:bg-gray-800/40 backdrop-blur-md ring-4 ring-indigo-500/30 shadow-[0_0_30px_rgba(99,102,241,0.15)]' : ''}`}>
                             {!verifiedEmail && !isOnboardingBannerDismissed && !isExporting && editingPhase === null && (
                                 <div className="rounded-2xl bg-gradient-to-r from-indigo-600 via-blue-600 to-indigo-700 text-white px-4 py-3 shadow-md shadow-indigo-500/15 flex flex-wrap items-center justify-between gap-3">
                                     <div className="flex items-center gap-2.5 min-w-0">

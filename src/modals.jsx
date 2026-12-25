@@ -2234,7 +2234,7 @@ window.StockLinkModal = ({ isOpen, onClose, asset, onSave }) => {
     if (!isOpen || !asset) return null;
 
     return (
-        <div className="fixed inset-0 z-[150] bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[150] bg-slate-950/65 flex items-center justify-center p-4">
             <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-2xl w-full max-w-6xl flex flex-col max-h-[90vh] overflow-hidden animate-in zoom-in duration-200 border dark:border-slate-700">
                 {/* 1. Header */}
                 <div className="px-6 py-5 border-b dark:border-slate-700 flex justify-between items-center bg-indigo-50 dark:bg-indigo-900/20">
@@ -2245,7 +2245,7 @@ window.StockLinkModal = ({ isOpen, onClose, asset, onSave }) => {
                     <button onClick={onClose} className="p-2 hover:bg-indigo-100 dark:hover:bg-indigo-800 rounded-full text-indigo-400 transition-colors">✕</button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto custom-scrollbar p-6 space-y-8">
+                <div className="flex-1 overflow-y-auto overscroll-contain custom-scrollbar p-6 space-y-8" style={{ contain: 'layout paint' }}>
                     {/* 📷 스크린샷 종목 캡처 연동 드롭존 */}
                     <section className="bg-slate-50 dark:bg-slate-900/50 p-5 rounded-2xl border-2 border-dashed border-indigo-200 dark:border-slate-700 transition-all hover:border-indigo-400">
                         <div className="flex justify-between items-center mb-3">
