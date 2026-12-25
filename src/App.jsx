@@ -16,6 +16,7 @@ const LadderAlertModal = lazy(() => import('./components/LadderAlertModal'));
 const PortfolioHeatmap = lazy(() => import('./components/PortfolioHeatmap'));
 const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsExtras'));
 const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModal'));
+const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportModal'));
 
         const CoreSettingsCard = ({
             monthlySalary, setMonthlySalary, baseDate, setBaseDate, // [변경] baseMonth -> baseDate
@@ -1622,6 +1623,9 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
             const [syncConflict, setSyncConflict] = useState(null); // [추가] 로컬 vs 클라우드 동기화 충돌 해결 모달 상태
             const [isResolvingSyncConflict, setIsResolvingSyncConflict] = useState(false);
             const [isQuickOnboardingOpen, setIsQuickOnboardingOpen] = useState(false); // [추가] 30초 빠른 온보딩 위저드 상태
+            const [isAiBriefingModalOpen, setIsAiBriefingModalOpen] = useState(false); // [추가] AI 통합 브리핑 내보내기 모달 상태
+            const [isExportChoiceModalOpen, setIsExportChoiceModalOpen] = useState(false); // [추가] 내보내기 방식 선택 모달 (PDF / AI 마크다운)
+            const [pdfFileNameDraft, setPdfFileNameDraft] = useState('');
             const [showStockRebalanceMode, setShowStockRebalanceMode] = useState(false); // [추가] 종목표 무매도 신규자금 배분 모드
             const [stockRebalanceBudget, setStockRebalanceBudget] = useState('100'); // [추가] 이번 달 신규 투입액 (만원)
             const [stockListSort, setStockListSort] = useState('value_desc'); // [추가] 종목 리스트 정렬 (value_desc | value_asc | name_asc)
@@ -4417,20 +4421,22 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
                         ? <span className="text-[11px] sm:text-sm font-bold text-purple-600 dark:text-purple-400 animate-in fade-in">(관리자 모드)</span>
                         : null;
 
-            // ===== 개선된 PDF 저장 함수 (html2canvas + jsPDF) =====
-            const saveToPDF = async () => {
+            // ===== 개선된 내보내기 모달 오픈 & PDF 저장 실행 =====
+            const saveToPDF = () => {
                 const dateStr = new Date().toISOString().slice(0, 10);
-                const defaultName = `자산분석 보고서_${dateStr}`;
-                const fileName = prompt('PDF 파일명을 입력하세요:', defaultName);
+                setPdfFileNameDraft(`자산분석 보고서_${dateStr}`);
+                setIsExportChoiceModalOpen(true);
+            };
 
-                // 사용자가 취소하거나 빈 파일명을 입력한 경우 중단
+            const executePdfExport = (rawName) => {
+                const fileName = String(rawName || '').trim();
                 if (!fileName) {
-                    addToast('PDF 저장이 취소되었습니다.', 'info');
+                    addToast('PDF 파일명을 입력해주세요.', 'warning');
                     return;
                 }
-
+                setIsExportChoiceModalOpen(false);
                 setIsExporting(true);
-                
+
                 // React가 모든 패널을 렌더링하고 차트가 초기화될 시간을 벌기 위해 약간의 지연(800ms)을 둡니다.
                 setTimeout(async () => {
                     if (window.exportDashboardToPDF) {
@@ -6306,9 +6312,10 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
             }, [setAppData, addToast]);
 
             // [추가] 계좌별 목적자금 꼬리표(purposeTags) 추가 / 수정 / 삭제 핸들러 (물리 잔액 및 시뮬레이션 로직 무침범)
-            const addAssetPurposeTag = React.useCallback((sector, index, labelInput, amountInput) => {
+            const addAssetPurposeTag = React.useCallback((sector, index, labelInput, amountInput, typeInput = 'allocate') => {
                 const cleanLabel = String(labelInput || '').trim();
                 const numAmount = Math.round((Number(amountInput) || 0) * 100) / 100;
+                const tagType = typeInput === 'incoming' ? 'incoming' : 'allocate';
                 if (!cleanLabel) {
                     addToast('꼬리표 이름을 입력해주세요.', 'warning');
                     return false;
@@ -6322,7 +6329,7 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
                     const newSectorAssets = prevData.assets[sector].map((a, i) => {
                         if (i !== index) return a;
                         const prevTags = Array.isArray(a.purposeTags) ? [...a.purposeTags] : [];
-                        const existingIdx = prevTags.findIndex(t => (t.label || '').trim() === cleanLabel);
+                        const existingIdx = prevTags.findIndex(t => (t.label || '').trim() === cleanLabel && (t.type || 'allocate') === tagType);
                         if (existingIdx >= 0) {
                             prevTags[existingIdx] = {
                                 ...prevTags[existingIdx],
@@ -6332,7 +6339,8 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
                             prevTags.push({
                                 id: `ptag-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
                                 label: cleanLabel,
-                                amount: numAmount
+                                amount: numAmount,
+                                type: tagType
                             });
                         }
                         return { ...a, purposeTags: prevTags };
@@ -10314,8 +10322,9 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
                             tags.forEach(t => {
                                 const lbl = String(t?.label || '').trim();
                                 const amt = Math.max(0, Number(t?.amount || 0));
+                                const isIncoming = t?.type === 'incoming';
                                 if (!lbl || amt <= 0) return;
-                                totalTagged += amt;
+                                if (!isIncoming) totalTagged += amt;
                                 if (!tagMap.has(lbl)) {
                                     tagMap.set(lbl, { label: lbl, totalAmount: 0, accounts: [] });
                                 }
@@ -10327,7 +10336,8 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
                                     sectorKey: secKey,
                                     sectorName: sectorInfo[secKey]?.name || secKey,
                                     tabId: tabBySector[secKey] || 'cash',
-                                    amount: amt
+                                    amount: amt,
+                                    type: isIncoming ? 'incoming' : 'allocate'
                                 });
                             });
                         });
@@ -11223,11 +11233,13 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
                                                     }
                                                     const hasPhaseDiff = phaseDiffChips.length > 0;
                                                     const assetPurposeTags = (!isLoan && Array.isArray(asset.purposeTags)) ? asset.purposeTags : [];
-                                                    const assetTaggedSum = Math.round(assetPurposeTags.reduce((s, t) => s + Math.max(0, Number(t?.amount || 0)), 0) * 100) / 100;
-                                                    const assetUntaggedAmt = Math.round((Math.max(0, Number(asset.amount || 0)) - assetTaggedSum) * 100) / 100;
+                                                    const assetAllocateSum = Math.round(assetPurposeTags.filter(t => t?.type !== 'incoming').reduce((s, t) => s + Math.max(0, Number(t?.amount || 0)), 0) * 100) / 100;
+                                                    const assetIncomingSum = Math.round(assetPurposeTags.filter(t => t?.type === 'incoming').reduce((s, t) => s + Math.max(0, Number(t?.amount || 0)), 0) * 100) / 100;
+                                                    const assetProjectedTotalWithIncoming = Math.round((Math.max(0, Number(asset.amount || 0)) + assetIncomingSum) * 100) / 100;
+                                                    const assetUntaggedAmt = Math.round((Math.max(0, Number(asset.amount || 0)) - assetAllocateSum) * 100) / 100;
                                                     const isTagFilterMatched = Boolean(selectedPurposeTag && assetPurposeTags.some(t => (t.label || '').trim() === selectedPurposeTag));
                                                     const isTagEditorOpen = expandedTagAssetKey === assetKey;
-                                                    const currentDraft = tagDrafts[assetKey] || { label: '', amount: '' };
+                                                    const currentDraft = tagDrafts[assetKey] || { label: '', amount: '', type: 'allocate' };
 
                                                     return (
                                                         <div 
@@ -11412,6 +11424,7 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
                                                                                 <div className="flex flex-wrap items-center gap-1.5">
                                                                                     {assetPurposeTags.map(tag => {
                                                                                         const isSelectedTag = selectedPurposeTag === tag.label;
+                                                                                        const isIncomingTag = tag.type === 'incoming';
                                                                                         return (
                                                                                             <span
                                                                                                 key={tag.id}
@@ -11419,12 +11432,17 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
                                                                                                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold border cursor-pointer transition-all ${
                                                                                                     isSelectedTag
                                                                                                         ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
-                                                                                                        : 'bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 border-indigo-200/70 dark:border-indigo-800/60 hover:border-indigo-400'
+                                                                                                        : isIncomingTag
+                                                                                                            ? 'bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 border-emerald-200/80 dark:border-emerald-800/60 hover:border-emerald-400'
+                                                                                                            : 'bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 border-indigo-200/70 dark:border-indigo-800/60 hover:border-indigo-400'
                                                                                                 }`}
-                                                                                                title="클릭 시 동일 꼬리표 보유 계좌 필터링"
+                                                                                                title={isIncomingTag ? '유입 예정 자금 · 클릭 시 동일 꼬리표 필터링' : '현재 잔액 용처 · 클릭 시 동일 꼬리표 필터링'}
                                                                                             >
+                                                                                                {isIncomingTag && (
+                                                                                                    <span className={`text-[9px] font-black px-1 rounded ${isSelectedTag ? 'bg-white/20 text-white' : 'bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300'}`}>유입예정</span>
+                                                                                                )}
                                                                                                 <span>{tag.label}</span>
-                                                                                                <strong className="font-mono font-black">{formatNumber(tag.amount, displayMode)}만</strong>
+                                                                                                <strong className="font-mono font-black">{isIncomingTag ? '+' : ''}{formatNumber(tag.amount, displayMode)}만</strong>
                                                                                                 {!isExporting && (
                                                                                                     <button
                                                                                                         type="button"
@@ -11441,7 +11459,7 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
                                                                                             </span>
                                                                                         );
                                                                                     })}
-                                                                                    {assetUntaggedAmt > 0.01 && (
+                                                                                    {assetUntaggedAmt > 0.01 && assetAllocateSum > 0 && (
                                                                                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/60 dark:border-slate-700">
                                                                                             미지정 <strong className="font-mono">{formatNumber(assetUntaggedAmt, displayMode)}만</strong>
                                                                                         </span>
@@ -11451,49 +11469,62 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
                                                                                             잔액 대비 +{formatNumber(Math.abs(assetUntaggedAmt), displayMode)}만 초과
                                                                                         </span>
                                                                                     )}
+                                                                                    {assetIncomingSum > 0 && (
+                                                                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black bg-teal-50 dark:bg-teal-950/50 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/60">
+                                                                                            예정 총액 <strong className="font-mono">{formatNumber(assetProjectedTotalWithIncoming, displayMode)}만</strong>
+                                                                                            <span className="opacity-75 font-mono">(+{formatNumber(assetIncomingSum, displayMode)}만)</span>
+                                                                                        </span>
+                                                                                    )}
                                                                                 </div>
                                                                             )}
 
                                                                             {isTagEditorOpen && !isExporting && (
                                                                                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/90 border border-indigo-200/80 dark:border-indigo-900/60 space-y-2">
-                                                                                    <div className="flex items-center justify-between text-[11px]">
-                                                                                        <span className="font-black text-slate-700 dark:text-slate-200">
-                                                                                            목적자금 꼬리표 분할 지정
-                                                                                        </span>
-                                                                                        <span className="text-[10px] font-bold text-slate-400">
-                                                                                            미지정 잔액: <b className="font-mono text-indigo-600 dark:text-indigo-400">{formatNumber(Math.max(0, assetUntaggedAmt), displayMode)}만</b>
-                                                                                        </span>
-                                                                                    </div>
-
-                                                                                    {/* 빠른 태그 선택 알약 */}
-                                                                                    <div className="flex flex-wrap items-center gap-1">
-                                                                                        {purposeTagSummary.presetLabels.map(preset => (
+                                                                                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                                                                        <div className="flex items-center gap-1 bg-white dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200 dark:border-slate-700">
                                                                                             <button
-                                                                                                key={preset}
                                                                                                 type="button"
                                                                                                 onClick={() => setTagDrafts(prev => ({
                                                                                                     ...prev,
-                                                                                                    [assetKey]: {
-                                                                                                        label: preset,
-                                                                                                        amount: prev[assetKey]?.amount || (assetUntaggedAmt > 0 ? String(assetUntaggedAmt) : '')
-                                                                                                    }
+                                                                                                    [assetKey]: { ...currentDraft, type: 'allocate' }
                                                                                                 }))}
-                                                                                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition-colors cursor-pointer ${
-                                                                                                    currentDraft.label === preset
-                                                                                                        ? 'bg-indigo-600 text-white border-indigo-600'
-                                                                                                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'
+                                                                                                className={`px-2 py-0.5 rounded-md text-[10px] font-black transition-colors cursor-pointer ${
+                                                                                                    (currentDraft.type || 'allocate') === 'allocate'
+                                                                                                        ? 'bg-indigo-600 text-white'
+                                                                                                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
                                                                                                 }`}
                                                                                             >
-                                                                                                {preset}
+                                                                                                현재 잔액 배분
                                                                                             </button>
-                                                                                        ))}
+                                                                                            <button
+                                                                                                type="button"
+                                                                                                onClick={() => setTagDrafts(prev => ({
+                                                                                                    ...prev,
+                                                                                                    [assetKey]: { ...currentDraft, type: 'incoming' }
+                                                                                                }))}
+                                                                                                className={`px-2 py-0.5 rounded-md text-[10px] font-black transition-colors cursor-pointer ${
+                                                                                                    currentDraft.type === 'incoming'
+                                                                                                        ? 'bg-emerald-600 text-white'
+                                                                                                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+                                                                                                }`}
+                                                                                            >
+                                                                                                + 유입 예정
+                                                                                            </button>
+                                                                                        </div>
+                                                                                        <span className="text-[10px] font-bold text-slate-400 tabular-nums">
+                                                                                            {currentDraft.type === 'incoming' ? (
+                                                                                                <>예정 총액: <b className="font-mono text-emerald-600 dark:text-emerald-400">{formatNumber(assetProjectedTotalWithIncoming, displayMode)}만</b></>
+                                                                                            ) : (
+                                                                                                <>미지정 잔액: <b className="font-mono text-indigo-600 dark:text-indigo-400">{formatNumber(Math.max(0, assetUntaggedAmt), displayMode)}만</b></>
+                                                                                            )}
+                                                                                        </span>
                                                                                     </div>
 
                                                                                     {/* 직접 입력 폼 */}
                                                                                     <div className="flex items-center gap-1.5">
                                                                                         <input
                                                                                             type="text"
-                                                                                            placeholder="꼬리표명 (예: 결혼자금)"
+                                                                                            placeholder={currentDraft.type === 'incoming' ? '유입 출처 (예: 증권 이체, 대출)' : '용처명 (예: 비상금, 여행)'}
                                                                                             value={currentDraft.label}
                                                                                             onChange={(e) => setTagDrafts(prev => ({
                                                                                                 ...prev,
@@ -11512,9 +11543,9 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
                                                                                                 }))}
                                                                                                 onKeyDown={(e) => {
                                                                                                     if (e.key === 'Enter') {
-                                                                                                        const ok = addAssetPurposeTag(sectorKey, idx, currentDraft.label, currentDraft.amount);
+                                                                                                        const ok = addAssetPurposeTag(sectorKey, idx, currentDraft.label, currentDraft.amount, currentDraft.type || 'allocate');
                                                                                                         if (ok) {
-                                                                                                            setTagDrafts(prev => ({ ...prev, [assetKey]: { label: '', amount: '' } }));
+                                                                                                            setTagDrafts(prev => ({ ...prev, [assetKey]: { label: '', amount: '', type: currentDraft.type || 'allocate' } }));
                                                                                                         }
                                                                                                     }
                                                                                                 }}
@@ -11522,7 +11553,7 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
                                                                                             />
                                                                                             <span className="absolute right-1.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">만</span>
                                                                                         </div>
-                                                                                        {assetUntaggedAmt > 0 && (
+                                                                                        {(currentDraft.type || 'allocate') === 'allocate' && assetUntaggedAmt > 0 && (
                                                                                             <button
                                                                                                 type="button"
                                                                                                 onClick={() => setTagDrafts(prev => ({
@@ -11538,12 +11569,16 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
                                                                                         <button
                                                                                             type="button"
                                                                                             onClick={() => {
-                                                                                                const ok = addAssetPurposeTag(sectorKey, idx, currentDraft.label, currentDraft.amount);
+                                                                                                const ok = addAssetPurposeTag(sectorKey, idx, currentDraft.label, currentDraft.amount, currentDraft.type || 'allocate');
                                                                                                 if (ok) {
-                                                                                                    setTagDrafts(prev => ({ ...prev, [assetKey]: { label: '', amount: '' } }));
+                                                                                                    setTagDrafts(prev => ({ ...prev, [assetKey]: { label: '', amount: '', type: currentDraft.type || 'allocate' } }));
                                                                                                 }
                                                                                             }}
-                                                                                            className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black shrink-0 cursor-pointer"
+                                                                                            className={`px-2.5 py-1 rounded-lg text-white text-xs font-black shrink-0 cursor-pointer ${
+                                                                                                currentDraft.type === 'incoming'
+                                                                                                    ? 'bg-emerald-600 hover:bg-emerald-500'
+                                                                                                    : 'bg-indigo-600 hover:bg-indigo-500'
+                                                                                            }`}
                                                                                         >
                                                                                             추가
                                                                                         </button>
@@ -13136,8 +13171,8 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
                                 <div id="header-actions" className="hidden sm:flex items-center gap-2 sm:gap-3"> 
                                     {/* 글로벌 액션 버튼들 */}
                                     <div className="flex items-center gap-1 mr-2 px-3 py-1 bg-gray-50 dark:bg-gray-900/50 rounded-full border dark:border-gray-700">
-                                        <button onClick={() => setIsScreenshotModalOpen(true)} className="p-1.5 text-gray-500 hover:text-emerald-600 transition-colors" title="스크린샷으로 자산 업데이트"><svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" /></svg></button>
-                                        <button onClick={saveToPDF} disabled={editingPhase !== null} className="p-1.5 text-gray-500 hover:text-blue-600 transition-colors" title="PDF 저장"><svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg></button>
+                                        <button onClick={() => setIsScreenshotModalOpen(true)} className="p-1.5 text-gray-500 hover:text-emerald-600 transition-colors cursor-pointer" title="스크린샷으로 자산 업데이트"><svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" /></svg></button>
+                                        <button onClick={saveToPDF} disabled={editingPhase !== null} className="p-1.5 text-gray-500 hover:text-blue-600 transition-colors cursor-pointer" title="보고서 내보내기 (PDF / AI 마크다운)"><svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg></button>
                                         <button onClick={saveCurrentAsset} className="p-1.5 text-gray-500 hover:text-indigo-500 transition-colors" title="히스토리 저장">
                                             <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
                                                 <path strokeLinecap="round" strokeLinejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
@@ -13261,7 +13296,7 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
                                             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs transition-colors text-left"
                                         >
                                             <svg className="w-4 h-4 text-slate-400 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-                                            <span>PDF 보고서 저장</span>
+                                            <span>보고서 내보내기 (PDF / AI .md)</span>
                                         </button>
                                         <button 
                                             type="button"
@@ -14146,6 +14181,108 @@ const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModa
                         onCancel={() => { setIsPasswordPromptOpen(false); pendingCiphertext.current = null; setSyncStatus('error'); addToast('비밀번호 입력이 취소되었습니다. 로컬 데이터 모드로 동작합니다.', 'warning'); }}
                         onReset={handlePasswordReset}
                     />}
+                    {isExportChoiceModalOpen && (
+                        <div className="fixed inset-0 z-[135] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200" onClick={() => setIsExportChoiceModalOpen(false)}>
+                            <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
+                                <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                                    <div>
+                                        <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">보고서 · 데이터 내보내기</h3>
+                                        <p className="text-[11px] text-slate-500 dark:text-slate-400">원하는 내보내기 방식을 선택하세요.</p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsExportChoiceModalOpen(false)}
+                                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                    >
+                                        ✕
+                                    </button>
+                                </div>
+
+                                <div className="p-5 space-y-3.5">
+                                    {/* 1. AI 분석용 통합 브리핑 (.md / 복사) */}
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setIsExportChoiceModalOpen(false);
+                                            setIsAiBriefingModalOpen(true);
+                                        }}
+                                        className="w-full p-4 rounded-xl border-2 border-indigo-200 dark:border-indigo-800/80 bg-indigo-50/40 dark:bg-indigo-950/25 hover:border-indigo-400 dark:hover:border-indigo-600 text-left transition-all cursor-pointer group"
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="flex items-center gap-2.5">
+                                                <span className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 8V4H8" />
+                                                        <rect width="16" height="12" x="4" y="8" rx="2" />
+                                                        <path strokeLinecap="round" strokeLinejoin="round" d="M2 14h2M20 14h2M15 13v2M9 13v2" />
+                                                    </svg>
+                                                </span>
+                                                <div>
+                                                    <div className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-1.5">
+                                                        <span>AI 분석용 브리핑 (.md / 복사)</span>
+                                                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-indigo-600 text-white">토큰 절약</span>
+                                                    </div>
+                                                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                                        ChatGPT · Claude · Gemini에 바로 붙여넣는 압축 마크다운
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <span className="text-slate-400 group-hover:translate-x-0.5 transition-transform">→</span>
+                                        </div>
+                                    </button>
+
+                                    {/* 2. PDF 보고서 저장 */}
+                                    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 space-y-3">
+                                        <div className="flex items-center gap-2.5">
+                                            <span className="w-9 h-9 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
+                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
+                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                                </svg>
+                                            </span>
+                                            <div>
+                                                <div className="text-sm font-black text-slate-900 dark:text-white">A4 PDF 보고서 저장</div>
+                                                <p className="text-[11px] text-slate-500 dark:text-slate-400">차트·대시보드 화면을 인쇄용 PDF 파일로 보관합니다.</p>
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center gap-2">
+                                            <div className="relative flex-1 min-w-0">
+                                                <input
+                                                    type="text"
+                                                    value={pdfFileNameDraft}
+                                                    onChange={(e) => setPdfFileNameDraft(e.target.value)}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') executePdfExport(pdfFileNameDraft);
+                                                    }}
+                                                    placeholder="PDF 파일명 입력"
+                                                    className="w-full px-3 py-2 pr-10 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-slate-100 outline-none focus:border-blue-500"
+                                                />
+                                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-400">.pdf</span>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => executePdfExport(pdfFileNameDraft)}
+                                                className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:opacity-90 text-xs font-black shrink-0 cursor-pointer transition-opacity"
+                                            >
+                                                PDF 저장
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+                    {isAiBriefingModalOpen && (
+                        <React.Suspense fallback={null}>
+                            <AiBriefingExportModal
+                                isOpen={isAiBriefingModalOpen}
+                                onClose={() => setIsAiBriefingModalOpen(false)}
+                                appData={appData}
+                                calculation={calculation}
+                                assetHistory={assetHistory}
+                                addToast={addToast}
+                            />
+                        </React.Suspense>
+                    )}
                     {isQuickOnboardingOpen && (
                         <React.Suspense fallback={null}>
                             <QuickOnboardingModal

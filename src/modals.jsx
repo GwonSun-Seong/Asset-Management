@@ -1742,11 +1742,11 @@ window.StockLinkModal = ({ isOpen, onClose, asset, onSave }) => {
                 ]
             };
 
-            const models = window.GEMINI_IMAGE_MODELS || ['gemini-3.1-flash-image', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+            const models = window.GEMINI_IMAGE_MODELS || ['gemini-4-helium', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash'];
             
             const tryModel = (index) => {
                 if (index >= models.length) {
-                    setOcrError('모든 AI 이미지 모델(3.1 Image, 3.8 Flash, 3.6 Flash) 분석에 실패했습니다. API 키나 크기 제한을 확인해 주세요.');
+                    setOcrError('모든 AI 모델(4 Helium, 4 Hydrogen, 4 Neon, 3.8 Flash) 이미지 분석에 실패했습니다. API 키나 크기 제한을 확인해 주세요.');
                     setOcrLoading(false);
                     return;
                 }
@@ -3556,8 +3556,8 @@ window.DataExportImportModal = ({ isOpen, onClose, onImport, currentData, initia
     );
 };
 
-window.GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
-window.GEMINI_IMAGE_MODELS = ['gemini-3.1-flash-image', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+window.GEMINI_MODELS = ['gemini-4-helium', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash'];
+window.GEMINI_IMAGE_MODELS = ['gemini-4-helium', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash'];
 window.streamGeminiResponse = async (url, body, onUpdate, onComplete, onError, signal = undefined) => {
     try {
         const response = await fetch(url, {
@@ -3691,7 +3691,7 @@ window.AIAnalysisModal = ({ isOpen, onClose, appData, calculation, assetHistory,
     };
 
     const streamGeminiWithFallback = async (urlGenerator, body, onUpdate, onComplete, onError) => {
-        const models = window.GEMINI_MODELS || ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+        const models = window.GEMINI_MODELS || ['gemini-4-helium', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash'];
         setHasReceivedFirstChunk(false);
         setElapsedWaitSec(0);
         setCanManualSwitch(true);
@@ -5088,11 +5088,11 @@ ${JSON.stringify(currentAssetsList, null, 2)}
                 ]
             };
 
-            const models = window.GEMINI_IMAGE_MODELS || ['gemini-3.1-flash-image', 'gemini-3.8-flash', 'gemini-3.6-flash'];
+            const models = window.GEMINI_IMAGE_MODELS || ['gemini-4-helium', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3.8-flash'];
             
             const tryModel = (index) => {
                 if (index >= models.length) {
-                    setError('모든 AI 모델(3.1 Image, 3.8 Flash, 3.6 Flash) 이미지 분석에 실패했습니다. API 키나 크기 제한을 확인해 주세요.');
+                    setError('모든 AI 모델(4 Helium, 4 Hydrogen, 4 Neon, 3.8 Flash) 이미지 분석에 실패했습니다. API 키나 크기 제한을 확인해 주세요.');
                     setLoading(false);
                     return;
                 }
