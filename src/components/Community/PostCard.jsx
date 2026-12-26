@@ -4,7 +4,7 @@ import AssetFlexCard from './AssetFlexCard';
 import FormattedContent from './FormattedContent';
 import { renderBadgeInfo } from './badgeConstants';
 
-export default function PostCard({ post, onClick, onLikeToggle, isLiked = false }) {
+export default function PostCard({ post, onClick, onLikeToggle, isLiked = false, mySectorShares = null }) {
     if (!post) return null;
 
     const categoryLabels = {
@@ -27,7 +27,7 @@ export default function PostCard({ post, onClick, onLikeToggle, isLiked = false 
     return (
         <div 
             onClick={onClick}
-            className={`p-5 rounded-2xl bg-white dark:bg-slate-850 border transition-all duration-200 hover:shadow-md cursor-pointer ${
+            className={`p-5 rounded-2xl bg-white dark:bg-slate-900 border transition-all duration-200 hover:shadow-md cursor-pointer ${
                 post.is_notice 
                     ? 'border-amber-300/80 dark:border-amber-600/50 bg-amber-50/20 dark:bg-amber-950/10' 
                     : 'border-slate-200/80 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700'
@@ -104,6 +104,7 @@ export default function PostCard({ post, onClick, onLikeToggle, isLiked = false 
                         compact={true} 
                         authorProfile={post.author_profile}
                         hideTier={post.hide_tier_badge}
+                        mySectorShares={mySectorShares}
                     />
                 </div>
             )}

@@ -199,7 +199,15 @@ const calculateMonthlyProjection = (initialData, monthsToProject) => {
                 allAccountsFlat = Object.values(currentAssets).flat();
                 cashFlowAccount = allAccountsFlat.find(d => d.name === currentMainCashFlowAccount);
                 if (!cashFlowAccount && currentMainCashFlowAccount) {
-                    warnings.push({ month, year: simYear, monthNum: simMonth + 1, type: 'config', message: `주계좌(${currentMainCashFlowAccount})를 찾을 수 없습니다.` });
+                    warnings.push({
+                        month, year: simYear, monthNum: simMonth + 1, type: 'config',
+                        severity: 'info',
+                        groupKey: `config:main:${currentMainCashFlowAccount}`,
+                        title: `주계좌(${currentMainCashFlowAccount}) 미연결`,
+                        targetSector: 'deposit',
+                        targetAssetName: currentMainCashFlowAccount,
+                        message: `주계좌(${currentMainCashFlowAccount})를 찾을 수 없습니다.`
+                    });
                 }
                 
                 if (previousResidualAccountName && currentResidualAccount && previousResidualAccountName !== currentResidualAccount) {
@@ -209,7 +217,15 @@ const calculateMonthlyProjection = (initialData, monthsToProject) => {
                         newRes.amount += oldRes.amount;
                         newRes.amount = Math.round(newRes.amount * 10000) / 10000;
                         oldRes.amount = 0;
-                        warnings.push({ month, year: simYear, monthNum: simMonth + 1, type: 'transfer', message: `잔여액 자동저축 계좌 변경으로 인해 [${oldRes.name}]의 잔액이 ${newRes.name}로 일괄 이체되었습니다.` });
+                        warnings.push({
+                            month, year: simYear, monthNum: simMonth + 1, type: 'transfer',
+                            severity: 'info',
+                            groupKey: `transfer:residual:${oldRes.name}->${newRes.name}`,
+                            title: `자동저축 계좌 변경 일괄 이체`,
+                            targetSector: newRes._sector || 'deposit',
+                            targetAssetName: newRes.name,
+                            message: `잔여액 자동저축 계좌 변경으로 인해 [${oldRes.name}]의 잔액이 ${newRes.name}로 일괄 이체되었습니다.`
+                        });
                     }
                 }
             }
@@ -341,7 +357,17 @@ const calculateMonthlyProjection = (initialData, monthsToProject) => {
             });
 
             if (cashInHand < 0) {
-                warnings.push({ month, year: simYear, monthNum: simMonth + 1, type: 'cashflow', message: `월급 기반 월납입/대출상환이 가용 현금을 초과하여 자산에서 출금됩니다. (${Math.abs(cashInHand).toFixed(2)}만원 부족)` });
+                const sf = Math.round(Math.abs(cashInHand) * 100) / 100;
+                warnings.push({
+                    month, year: simYear, monthNum: simMonth + 1, type: 'cashflow',
+                    severity: 'critical',
+                    groupKey: `cashflow:salary_deficit`,
+                    title: `월급 가용 현금 부족 (자산 출금)`,
+                    targetSector: cashFlowAccount?._sector || 'deposit',
+                    targetAssetName: currentMainCashFlowAccount || cashFlowAccount?.name || null,
+                    shortfall: sf,
+                    message: `월급 기반 월납입/대출상환이 가용 현금을 초과하여 자산에서 출금됩니다. (${sf.toFixed(2)}만원 부족)`
+                });
             }
 
             let deficit = -cashInHand;
@@ -391,9 +417,25 @@ const calculateMonthlyProjection = (initialData, monthsToProject) => {
                     repaymentAccount = cashFlowAccount || allAccountsFlat.find(a => a.name === currentResidualAccount);
                     if (!loan._missingAccountWarned) {
                         if (repaymentAccount) {
-                            warnings.push({ month, year: simYear, monthNum: simMonth + 1, type: 'repayment', message: `[${loan.name}] 지정 상환계좌(${loan.repaymentAccount})가 없어 주계좌(${repaymentAccount.name})에서 대체 출금합니다.` });
+                            warnings.push({
+                                month, year: simYear, monthNum: simMonth + 1, type: 'repayment',
+                                severity: 'info',
+                                groupKey: `repayment:fallback_acc:${loan.name}`,
+                                title: `[${loan.name}] 상환계좌 대체 출금`,
+                                targetSector: 'loan',
+                                targetAssetName: loan.name,
+                                message: `[${loan.name}] 지정 상환계좌(${loan.repaymentAccount})가 없어 주계좌(${repaymentAccount.name})에서 대체 출금합니다.`
+                            });
                         } else {
-                            warnings.push({ month, year: simYear, monthNum: simMonth + 1, type: 'repayment', message: `[${loan.name}] 상환계좌(${loan.repaymentAccount}) 및 대체 주계좌가 없어 상환이 보류됩니다.` });
+                            warnings.push({
+                                month, year: simYear, monthNum: simMonth + 1, type: 'repayment',
+                                severity: 'critical',
+                                groupKey: `repayment:missing_acc:${loan.name}`,
+                                title: `[${loan.name}] 상환계좌 없음 (상환 보류)`,
+                                targetSector: 'loan',
+                                targetAssetName: loan.name,
+                                message: `[${loan.name}] 상환계좌(${loan.repaymentAccount}) 및 대체 주계좌가 없어 상환이 보류됩니다.`
+                            });
                         }
                         loan._missingAccountWarned = true;
                     }
@@ -442,7 +484,17 @@ const calculateMonthlyProjection = (initialData, monthsToProject) => {
                     }
 
                     if (actualRepayment < totalScheduledPayment && !repaymentAccount._skipTransactionsThisMonth) {
-                        warnings.push({ month, year: simYear, monthNum: simMonth + 1, type: 'repayment', message: `[${loan.name}] 잔액 부족으로 상환액 ${totalScheduledPayment.toFixed(2)}만원 중 ${actualRepayment.toFixed(2)}만원만 상환되었습니다.` });
+                        const sf = Math.round((totalScheduledPayment - actualRepayment) * 100) / 100;
+                        warnings.push({
+                            month, year: simYear, monthNum: simMonth + 1, type: 'repayment',
+                            severity: 'critical',
+                            groupKey: `repayment:shortfall:${loan.name}`,
+                            title: `[${loan.name}] 상환 잔액 부족`,
+                            targetSector: 'loan',
+                            targetAssetName: loan.name,
+                            shortfall: sf,
+                            message: `[${loan.name}] 잔액 부족으로 상환액 ${totalScheduledPayment.toFixed(2)}만원 중 ${actualRepayment.toFixed(2)}만원만 상환되었습니다.`
+                        });
                     }
                 }
 
@@ -461,7 +513,17 @@ const calculateMonthlyProjection = (initialData, monthsToProject) => {
                     }
 
                     if (actualFinalRepayment < finalPrincipal && !repaymentAccount._skipTransactionsThisMonth) {
-                        warnings.push({ month, year: simYear, monthNum: simMonth + 1, type: 'repayment', message: `[${loan.name}] 만기 원금 상환 실패. [${repaymentAccount.name}] 잔액 부족.` });
+                        const sf = Math.round((finalPrincipal - actualFinalRepayment) * 100) / 100;
+                        warnings.push({
+                            month, year: simYear, monthNum: simMonth + 1, type: 'repayment',
+                            severity: 'critical',
+                            groupKey: `repayment:maturity:${loan.name}`,
+                            title: `[${loan.name}] 만기 원금 상환 실패`,
+                            targetSector: 'loan',
+                            targetAssetName: loan.name,
+                            shortfall: sf,
+                            message: `[${loan.name}] 만기 원금 상환 실패. [${repaymentAccount.name}] 잔액 부족 (${sf.toFixed(1)}만원 부족).`
+                        });
                     }
                 }
 
@@ -498,8 +560,15 @@ const calculateMonthlyProjection = (initialData, monthsToProject) => {
                             }
 
                             if (actualDeduction < asset.monthlyContrib && !fromAccount._skipTransactionsThisMonth) {
+                                const sf = Math.round((asset.monthlyContrib - actualDeduction) * 100) / 100;
                                 warnings.push({
                                     month, year: simYear, monthNum: simMonth + 1, type: 'transfer',
+                                    severity: 'warning',
+                                    groupKey: `transfer:shortfall:${fromAccount.name}->${asset.name}`,
+                                    title: `[${fromAccount.name}] → [${asset.name}] 이체 부족`,
+                                    targetSector: fromAccount._sector || sector,
+                                    targetAssetName: fromAccount.name,
+                                    shortfall: sf,
                                     message: `[${fromAccount.name}] 잔액 부족으로 [${asset.name}]에 ${asset.monthlyContrib}만원 이체 중 ${actualDeduction.toFixed(2)}만원만 실행되었습니다.`
                                 });
                             }
@@ -844,10 +913,17 @@ function runAllCalculations({ appData, projectionMonths, inflationRate, baseDate
     const { projections: monthlyProjections, warnings } = calculateMonthlyProjection({ ...safeAppData, inflationRate, baseDate }, projectionMonths);
 
     if (localTotalContrib > localMaxContrib) {
+        const sf = Math.round((localTotalContrib - localMaxContrib) * 100) / 100;
         warnings.unshift({
             month: '설정',
             type: 'budget',
-            message: `월납입 한도 초과! ${localTotalContrib - localMaxContrib}만원이 부족합니다. (가용: ${localMaxContrib}만원)`
+            severity: 'warning',
+            groupKey: 'budget:contrib_over',
+            title: `월납입 한도 초과`,
+            targetSector: null,
+            targetAssetName: null,
+            shortfall: sf,
+            message: `월납입 한도 초과! ${sf}만원이 부족합니다. (가용: ${localMaxContrib}만원)`
         });
     }
 

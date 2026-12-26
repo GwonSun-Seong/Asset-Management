@@ -129,6 +129,24 @@ function applyProfilesToPosts(posts, profilesMap) {
 // ==============================================================================
 
 export const communityService = {
+    // 0. 특정 사용자의 전체 작성글 수 조회 (페이지네이션 무관 정확한 카운트)
+    async fetchUserPostCount(supabase, userId, userEmail = null) {
+        if (!userId && !userEmail) return 0;
+        if (supabase && userId) {
+            try {
+                const { count, error } = await supabase
+                    .from('community_posts')
+                    .select('id', { count: 'exact', head: true })
+                    .eq('user_id', userId);
+                if (!error && typeof count === 'number') return count;
+            } catch (e) {
+                console.warn('Failed to fetch user post count:', e);
+            }
+        }
+        const local = getLocalPosts();
+        return local.filter(p => (userId && p.user_id === userId) || (userEmail && p.author_email === userEmail)).length;
+    },
+
     // 1. 게시글 목록 조회
     async fetchPosts(supabaseOrOptions, maybeOptions) {
         let supabase = supabaseOrOptions;

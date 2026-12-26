@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback, Suspense, lazy } from 'react';
 import AssetSummaryCard from './components/AssetSummaryCard';
+import GlobalSearchModal from './components/GlobalSearchModal';
 import AnimatedNumber from './components/AnimatedNumber';
 import { SavedScenariosCarousel } from './components/ScenarioComponents';
 import MarketTickerSlide from './components/MarketTickerSlide';
@@ -1431,6 +1432,9 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                 const saved = localStorage.getItem('asset_snowball_step');
                 return saved ? Number(saved) : 1000;
             });
+            const [snowballCustomEditing, setSnowballCustomEditing] = useState(false);
+            const [snowballCustomDraft, setSnowballCustomDraft] = useState('');
+            const [hoveredSnowballStage, setHoveredSnowballStage] = useState(null);
             const [showSnowballAnalysis, setShowSnowballAnalysis] = useState(() => {
                 return localStorage.getItem('asset_show_snowball_analysis') === 'true';
             });
@@ -1626,6 +1630,17 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
             const [isAiBriefingModalOpen, setIsAiBriefingModalOpen] = useState(false); // [추가] AI 통합 브리핑 내보내기 모달 상태
             const [isExportChoiceModalOpen, setIsExportChoiceModalOpen] = useState(false); // [추가] 내보내기 방식 선택 모달 (PDF / AI 마크다운)
             const [pdfFileNameDraft, setPdfFileNameDraft] = useState('');
+            const [dismissedWarningKeys, setDismissedWarningKeys] = useState(() => {
+                try {
+                    const saved = localStorage.getItem('assetDashboard_dismissed_warnings');
+                    const parsed = saved ? JSON.parse(saved) : [];
+                    return Array.isArray(parsed) ? parsed : [];
+                } catch { return []; }
+            });
+            const [expandedWarningGroups, setExpandedWarningGroups] = useState({});
+            const [showDismissedWarnings, setShowDismissedWarnings] = useState(false);
+            const [highlightedWarningAssetKey, setHighlightedWarningAssetKey] = useState(null);
+            const warningHighlightTimerRef = useRef(null);
             const [showStockRebalanceMode, setShowStockRebalanceMode] = useState(false); // [추가] 종목표 무매도 신규자금 배분 모드
             const [stockRebalanceBudget, setStockRebalanceBudget] = useState('100'); // [추가] 이번 달 신규 투입액 (만원)
             const [stockListSort, setStockListSort] = useState('value_desc'); // [추가] 종목 리스트 정렬 (value_desc | value_asc | name_asc)
@@ -1696,6 +1711,18 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                 import('./game.jsx').then(() => setIsGameLoaded(true)).catch(() => {});
             }, [isGameModalOpen, isGameLoaded]);
             const [isScreenshotModalOpen, setIsScreenshotModalOpen] = useState(false); // [추가] 스크린샷 모달 상태
+            const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false); // [추가] 글로벌 통합 검색 모달 상태
+            const [targetToolFeatureId, setTargetToolFeatureId] = useState(null); // [추가] 통합 검색 → 추가 기능 직행 대상
+            useEffect(() => {
+                const onKeyDown = (e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+                        e.preventDefault();
+                        setIsGlobalSearchOpen(prev => !prev);
+                    }
+                };
+                window.addEventListener('keydown', onKeyDown);
+                return () => window.removeEventListener('keydown', onKeyDown);
+            }, []);
             const [scenarioToExport, setScenarioToExport] = useState(null); // [추가] 내보낼 시나리오 상태
             const [activeAssetTab, setActiveAssetTab] = useState('cash'); // [추가] 자산 상세 탭 상태
             const [assetTouchStart, setAssetTouchStart] = useState({ x: null, y: null }); // [추가] 자산 탭 스와이프 상태
@@ -2367,6 +2394,149 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                     if (scrollRafId !== null) cancelAnimationFrame(scrollRafId);
                 };
             }, [layoutOrder, activeTab, isLoading]);
+
+            const toggleDismissWarning = React.useCallback((groupKey) => {
+                setDismissedWarningKeys(prev => {
+                    const next = prev.includes(groupKey)
+                        ? prev.filter(k => k !== groupKey)
+                        : [...prev, groupKey];
+                    try { localStorage.setItem('assetDashboard_dismissed_warnings', JSON.stringify(next)); } catch (e) {}
+                    return next;
+                });
+            }, []);
+
+            const restoreAllDismissedWarnings = React.useCallback(() => {
+                setDismissedWarningKeys([]);
+                setShowDismissedWarnings(false);
+                try { localStorage.removeItem('assetDashboard_dismissed_warnings'); } catch (e) {}
+                addToast('숨겼던 시뮬레이션 경고를 모두 복원했습니다.', 'info');
+            }, [addToast]);
+
+            const { activeWarningGroups, dismissedWarningGroups, assetInlineWarningMap } = useMemo(() => {
+                const rawWarnings = Array.isArray(calculation?.warnings) ? calculation.warnings : [];
+                const groupMap = new Map();
+                const sevRank = { critical: 0, warning: 1, info: 2 };
+
+                rawWarnings.forEach((w) => {
+                    if (!w) return;
+                    const key = w.groupKey || `${w.type || 'other'}:${w.message}`;
+                    const sev = w.severity || (w.type === 'repayment' || w.type === 'cashflow' ? 'critical' : w.type === 'config' ? 'info' : 'warning');
+                    if (!groupMap.has(key)) {
+                        groupMap.set(key, {
+                            groupKey: key,
+                            type: w.type || 'warning',
+                            severity: sev,
+                            title: w.title || w.message,
+                            targetSector: w.targetSector || null,
+                            targetAssetName: w.targetAssetName || null,
+                            first: w,
+                            last: w,
+                            count: 0,
+                            firstShortfall: Number(w.shortfall) || 0,
+                            totalShortfall: 0,
+                            items: []
+                        });
+                    }
+                    const g = groupMap.get(key);
+                    g.count += 1;
+                    g.last = w;
+                    g.totalShortfall = Math.round((g.totalShortfall + (Number(w.shortfall) || 0)) * 100) / 100;
+                    if (sevRank[sev] < sevRank[g.severity]) g.severity = sev;
+                    g.items.push(w);
+                });
+
+                const allGroups = Array.from(groupMap.values()).sort((a, b) => {
+                    if (sevRank[a.severity] !== sevRank[b.severity]) return sevRank[a.severity] - sevRank[b.severity];
+                    const mA = a.first?.month === '설정' ? 0 : (Number(a.first?.month) || 999);
+                    const mB = b.first?.month === '설정' ? 0 : (Number(b.first?.month) || 999);
+                    return mA - mB;
+                });
+
+                const dismissedSet = new Set(dismissedWarningKeys);
+                const active = allGroups.filter(g => !dismissedSet.has(g.groupKey));
+                const dismissed = allGroups.filter(g => dismissedSet.has(g.groupKey));
+
+                const inlineMap = new Map();
+                active.forEach(g => {
+                    if (!g.targetAssetName) return;
+                    const firstLabel = g.first?.month === '설정'
+                        ? '설정'
+                        : `${String(g.first?.year || '').slice(2)}.${String(g.first?.monthNum || '').padStart(2, '0')}`;
+                    const badge = {
+                        severity: g.severity,
+                        badgeText: `${firstLabel} ${g.type === 'repayment' ? '상환부족' : g.type === 'transfer' ? '이체부족' : g.type === 'cashflow' ? '현금부족' : '확인필요'}${g.count > 1 ? ` (${g.count}회)` : ''}`,
+                        title: g.title,
+                        groupKey: g.groupKey
+                    };
+                    if (g.targetSector) {
+                        const exactKey = `${g.targetSector}::${g.targetAssetName}`;
+                        if (!inlineMap.has(exactKey) || sevRank[g.severity] < sevRank[inlineMap.get(exactKey).severity]) {
+                            inlineMap.set(exactKey, badge);
+                        }
+                    }
+                    const nameKey = `*::${g.targetAssetName}`;
+                    if (!inlineMap.has(nameKey) || sevRank[g.severity] < sevRank[inlineMap.get(nameKey).severity]) {
+                        inlineMap.set(nameKey, badge);
+                    }
+                });
+
+                return { activeWarningGroups: active, dismissedWarningGroups: dismissed, assetInlineWarningMap: inlineMap };
+            }, [calculation?.warnings, dismissedWarningKeys]);
+
+            const jumpToWarningTarget = React.useCallback((group) => {
+                if (!group) return;
+                setActiveTab('input');
+                if (group.type === 'budget') {
+                    setSelectedMenuPanel('assets');
+                    setActivePanel('assets');
+                    setTimeout(() => scrollToPanel('assets'), 80);
+                    return;
+                }
+                setSelectedMenuPanel('assets');
+                setActivePanel('assets');
+
+                const curAssets = appData?.assets || {};
+                const targetName = group.targetAssetName;
+                const sectorsToSearch = group.targetSector
+                    ? [group.targetSector, ...Object.keys(curAssets).filter(s => s !== group.targetSector)]
+                    : Object.keys(curAssets);
+
+                let foundSector = group.targetSector;
+                let foundIdx = -1;
+                if (targetName) {
+                    for (const sec of sectorsToSearch) {
+                        const idx = (curAssets[sec] || []).findIndex(a => a && a.name === targetName);
+                        if (idx >= 0) {
+                            foundSector = sec;
+                            foundIdx = idx;
+                            break;
+                        }
+                    }
+                }
+
+                if (foundSector) {
+                    setHiddenSectors(prev => prev[foundSector] ? { ...prev, [foundSector]: false } : prev);
+                }
+
+                const targetKey = foundSector && foundIdx >= 0 ? `${foundSector}-${foundIdx}` : null;
+                if (targetKey) {
+                    setHighlightedWarningAssetKey(targetKey);
+                    if (warningHighlightTimerRef.current) clearTimeout(warningHighlightTimerRef.current);
+                    warningHighlightTimerRef.current = setTimeout(() => {
+                        setHighlightedWarningAssetKey(null);
+                    }, 2500);
+                }
+
+                setTimeout(() => {
+                    const cardEl = targetKey ? document.getElementById(`asset-card-${targetKey}`) : null;
+                    const fallbackEl = document.getElementById('assets');
+                    const el = cardEl || fallbackEl;
+                    if (el) {
+                        const rect = el.getBoundingClientRect();
+                        window.scrollTo({ top: Math.max(0, rect.top + window.pageYOffset - 110), behavior: 'smooth' });
+                    }
+                }, 120);
+            }, [appData]);
 
             const scrollToPanel = (id) => {
                 const targetTab = Object.keys(TAB_MAPPING).find(tabKey => TAB_MAPPING[tabKey].includes(id));
@@ -7665,6 +7835,7 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                             const speedDiff = prevStageDays !== null ? (prevStageDays - days) : null;
                             const reachedDateStr = new Date(milestoneTimestamp).toISOString().slice(0, 10);
                             
+                            const accelRatio = (prevStageDays !== null && days > 0) ? (prevStageDays / days) : null;
                             stages.push({
                                 stage: stageIndex,
                                 fromVal: currentMilestoneVal - step,
@@ -7672,7 +7843,9 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                                 startDate: lastDate,
                                 dateReached: reachedDateStr,
                                 days,
+                                prevDays: prevStageDays,
                                 speedDiff,
+                                accelRatio,
                                 isCompleted: true
                             });
 
@@ -7727,6 +7900,30 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                         isCurrent: true
                     });
 
+                    // 미래 예상 구간 2개 생성 (현재 월평균 페이스 또는 평균 일수 기준)
+                    const estDaysPerStep = monthlyPace > 0
+                        ? Math.max(7, Math.min(730, Math.round((step / monthlyPace) * 30.4)))
+                        : Math.max(14, Math.min(730, averageDays));
+                    const projectedStages = [];
+                    let cursorDate = new Date(latestItem.date || new Date());
+                    cursorDate.setDate(cursorDate.getDate() + Math.max(1, nextDDay || 30));
+                    for (let p = 1; p <= 2; p++) {
+                        const pDays = Math.max(7, Math.round(estDaysPerStep * (p === 2 ? 0.94 : 1)));
+                        const pStart = new Date(cursorDate);
+                        cursorDate.setDate(cursorDate.getDate() + pDays);
+                        const expLabel = `${String(cursorDate.getFullYear()).slice(2)}.${String(cursorDate.getMonth() + 1).padStart(2, '0')}`;
+                        projectedStages.push({
+                            stage: stageIndex + p,
+                            fromVal: inProgressTo + step * (p - 1),
+                            toVal: inProgressTo + step * p,
+                            days: pDays,
+                            expectedMonth: expLabel,
+                            startDate: pStart.toISOString().slice(0, 10),
+                            dateReached: cursorDate.toISOString().slice(0, 10),
+                            isProjected: true
+                        });
+                    }
+
                     const lastCompletedStage = completedStages.length > 0 ? completedStages[completedStages.length - 1] : null;
                     const lastCompletedDays = lastCompletedStage ? lastCompletedStage.days : null;
 
@@ -7746,6 +7943,7 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                         snowballPrevDays,
                         recentCrossDate: recentCrossItem ? recentCrossItem.date : '',
                         stages,
+                        projectedStages,
                         averageDays,
                         fastestStage,
                         lastCompletedStage,
@@ -8004,225 +8202,314 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                     </div>
                     
                     {/* 설정 패널과 그래프 영역 사이의 구분선 (캡처 간섭 및 레이아웃 깨짐 방지) */}
-                    {/* [추가] ⚡ 스노우볼 구간 가속도 분석 (소요 일수 추세 차트 전용 뷰) */}
-                    {showSnowballAnalysis && historyMetrics && historyMetrics.stages && historyMetrics.stages.length > 0 && (
-                        <div className="mb-4 mx-4 p-4 sm:p-5 bg-gradient-to-br from-amber-500/10 via-orange-500/5 to-amber-500/5 dark:from-amber-950/50 dark:via-orange-950/30 dark:to-slate-900/50 rounded-2xl border border-amber-500/30 dark:border-amber-600/40 shadow-sm animate-in fade-in slide-in-from-top-2 duration-300 space-y-4">
-                            
-                            {/* 1. 상단 타이틀 & 기준 금액 변경 버튼 */}
-                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-200/60 dark:border-amber-800/40 pb-3">
-                                <div>
-                                    <div className="flex items-center gap-2">
-                                        <span className="text-base sm:text-lg font-black text-amber-900 dark:text-amber-100 flex items-center gap-1.5">
-                                            <span>⚡</span>
-                                            <span>스노우볼 구간 가속도 추세</span>
-                                        </span>
-                                        <span className="text-[10px] font-black bg-amber-500 text-white px-2 py-0.5 rounded-full shadow-sm">
+                    {/* [업그레이드] 스노우볼 구간 가속도 분석 (클린 핀테크 카드 + 프리셋 칩 + 인스펙터 + 히스토리 Diff 연동 + 미래 예상 구간) */}
+                    {showSnowballAnalysis && historyMetrics && historyMetrics.stages && historyMetrics.stages.length > 0 && (() => {
+                        const allChartStages = [
+                            ...historyMetrics.stages,
+                            ...(historyMetrics.projectedStages || [])
+                        ];
+                        const maxDays = Math.max(...allChartStages.map(s => s.days || 0), 45);
+                        const avgLineBottomPct = Math.min(92, Math.max(8, (historyMetrics.averageDays / maxDays) * 100));
+                        const currentStage = historyMetrics.stages[historyMetrics.stages.length - 1];
+                        const inspectedStage = hoveredSnowballStage || currentStage;
+                        const presetSteps = [500, 1000, 3000, 5000, 10000];
+                        const applyStep = (val) => {
+                            const num = parseInt(String(val).replace(/[^0-9]/g, ''), 10);
+                            if (num > 0) {
+                                setSnowballStep(num);
+                                localStorage.setItem('asset_snowball_step', String(num));
+                                setHoveredSnowballStage(null);
+                                if (window.addToast) window.addToast(`스노우볼 구간이 +${num.toLocaleString()}만원 단위로 변경되었습니다.`, 'success');
+                            }
+                        };
+
+                        return (
+                            <div className="mb-4 mx-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xs animate-in fade-in slide-in-from-top-2 duration-200 overflow-hidden">
+                                {/* 1. 상단 헤더: 타이틀 + 원클릭 단위 프리셋 칩 (prompt() 제거) */}
+                                <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2.5 bg-slate-50/50 dark:bg-slate-900/60">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                        <span className="w-2 h-2 rounded-full bg-indigo-500 shrink-0" />
+                                        <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white tracking-tight">
+                                            스노우볼 구간 가속도 추세
+                                        </h3>
+                                        <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60">
                                             +{formatNumber(historyMetrics.snowballStep, displayMode)}만 단위
                                         </span>
                                     </div>
-                                    <p className="text-xs text-amber-800/80 dark:text-amber-300/80 mt-0.5">
-                                        자산이 불어나는 복리 가속도와 각 구간별 돌파 소요 일수를 분석합니다.
-                                    </p>
-                                </div>
 
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        const input = prompt('구간 분석 기준 금액(만원 단위)을 입력하세요:', historyMetrics.snowballStep);
-                                        if (input !== null) {
-                                            const num = parseInt(input.replace(/[^0-9]/g, ''), 10);
-                                            if (num > 0) {
-                                                setSnowballStep(num);
-                                                localStorage.setItem('asset_snowball_step', num.toString());
-                                                if (window.addToast) window.addToast(`⚡ 스노우볼 구간이 ${num.toLocaleString()}만원으로 설정되었습니다.`, 'success');
-                                            }
-                                        }
-                                    }}
-                                    className="px-3 py-1.5 bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-700/60 rounded-xl text-xs font-black shadow-sm hover:bg-amber-50 dark:hover:bg-slate-700 transition-all flex items-center gap-1.5"
-                                >
-                                    <span>✏️</span>
-                                    <span>구간 기준 변경 (+{formatNumber(historyMetrics.snowballStep, displayMode)}만)</span>
-                                </button>
-                            </div>
-
-                            {/* 2. 도파민 4대 핵심 요약 바 (현재 페이스 / D-Day / PB 역대 최단 / 🔥 가속 콤보) */}
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                                {/* 현재 성장 속도 */}
-                                <div className="bg-white/80 dark:bg-slate-800/80 p-2.5 rounded-xl border border-amber-200/60 dark:border-slate-700/60 flex items-center gap-2.5 shadow-sm">
-                                    <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center text-base flex-shrink-0">
-                                        🚀
-                                    </div>
-                                    <div className="min-w-0">
-                                        <div className="text-[10px] font-bold text-slate-400 dark:text-slate-400">현재 성장 속도</div>
-                                        <div className="text-xs sm:text-sm font-black text-slate-800 dark:text-slate-100 truncate">
-                                            월평균 +{formatNumber(historyMetrics.monthlyPace, displayMode)}만
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* 다음 마일스톤 D-Day */}
-                                <div className="bg-white/80 dark:bg-slate-800/80 p-2.5 rounded-xl border border-amber-200/60 dark:border-slate-700/60 flex items-center gap-2.5 shadow-sm">
-                                    <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-base flex-shrink-0">
-                                        🎯
-                                    </div>
-                                    <div className="min-w-0">
-                                        <div className="text-[10px] font-bold text-slate-400 dark:text-slate-400">다음 돌파 예상</div>
-                                        <div className="text-xs sm:text-sm font-black text-emerald-600 dark:text-emerald-400 truncate">
-                                            D-{historyMetrics.nextDDay}일 ({historyMetrics.stages[historyMetrics.stages.length - 1]?.progressPct.toFixed(0)}%)
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* 👑 역대 최고 신기록 (Personal Best) */}
-                                <div className="bg-white/80 dark:bg-slate-800/80 p-2.5 rounded-xl border border-amber-200/60 dark:border-slate-700/60 flex items-center gap-2.5 shadow-sm">
-                                    <div className="w-8 h-8 rounded-lg bg-yellow-500/10 text-yellow-600 dark:text-yellow-400 flex items-center justify-center text-base flex-shrink-0">
-                                        👑
-                                    </div>
-                                    <div className="min-w-0">
-                                        <div className="text-[10px] font-bold text-slate-400 dark:text-slate-400">역대 최고기록 (최단)</div>
-                                        <div className="text-xs sm:text-sm font-black text-amber-600 dark:text-amber-300 truncate">
-                                            {historyMetrics.fastestStage ? `단 ${historyMetrics.fastestStage.days}일 돌파` : '-'}
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* 🔥 가속 콤보 (Streak) */}
-                                <div className="bg-white/80 dark:bg-slate-800/80 p-2.5 rounded-xl border border-amber-200/60 dark:border-slate-700/60 flex items-center gap-2.5 shadow-sm">
-                                    <div className="w-8 h-8 rounded-lg bg-orange-500/10 text-orange-600 dark:text-orange-400 flex items-center justify-center text-base flex-shrink-0">
-                                        🔥
-                                    </div>
-                                    <div className="min-w-0">
-                                        <div className="text-[10px] font-bold text-slate-400 dark:text-slate-400">가속 콤보</div>
-                                        <div className="text-xs sm:text-sm font-black text-orange-600 dark:text-orange-400 truncate">
-                                            {historyMetrics.accelerationStreak >= 2 ? `${historyMetrics.accelerationStreak}연속 단축 중! 🚀` : (historyMetrics.accelerationStreak === 1 ? '1구간 가속 중' : '안정 유지 페이스')}
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {/* 3. 소요 일수 추세 미니 차트 (Fintech Speed Velocity Bar Chart) */}
-                            <div className="bg-white dark:bg-slate-900/70 p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 space-y-3">
-                                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                                    <span className="font-bold text-slate-700 dark:text-slate-200">
-                                        구간별 소요 일수 추세 <span className="font-normal text-slate-400">(낮을수록 빠른 돌파)</span>
-                                    </span>
-                                    <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">
-                                        평균 {historyMetrics.averageDays}일
-                                    </span>
-                                </div>
-
-                                {/* CSS 기반 인터랙티브 막대 차트 */}
-                                <div className="overflow-x-auto custom-scrollbar pt-24 pb-2">
-                                    <div className="relative flex items-end gap-2 sm:gap-3 min-w-[520px] h-40 px-3 border-b border-slate-200 dark:border-slate-800">
-                                        {(() => {
-                                            const maxDays = Math.max(...historyMetrics.stages.map(s => s.days), 60);
-                                            const totalCount = historyMetrics.stages.length;
-                                            const avgLineBottomPct = Math.min(92, Math.max(8, (historyMetrics.averageDays / maxDays) * 100));
-
+                                    <div className="flex items-center gap-1 flex-wrap">
+                                        {presetSteps.map(stepVal => {
+                                            const active = historyMetrics.snowballStep === stepVal && !snowballCustomEditing;
                                             return (
-                                                <>
-                                                    {/* 평균 일수 점선 가이드라인 */}
-                                                    <div
-                                                        className="pointer-events-none absolute left-0 right-0 border-t border-dashed border-slate-300 dark:border-slate-700 z-0"
-                                                        style={{ bottom: `${avgLineBottomPct}%` }}
-                                                    />
-                                                    {historyMetrics.stages.map((st, idx) => {
-                                                        const heightPercent = Math.min(100, Math.max(12, (st.days / maxDays) * 100));
-                                                        const isFast = st.days <= historyMetrics.averageDays * 0.75;
-                                                        const isSlow = st.days >= historyMetrics.averageDays * 1.3;
-                                                        const isFastest = historyMetrics.fastestStage && st.isCompleted && st.stage === historyMetrics.fastestStage.stage;
-
-                                                        const tooltipPosClass = idx <= 1
-                                                            ? 'left-0'
-                                                            : idx >= totalCount - 2
-                                                                ? 'right-0'
-                                                                : 'left-1/2 -translate-x-1/2';
-
-                                                        return (
-                                                            <div key={idx} className="flex-1 min-w-[36px] flex flex-col items-center gap-1.5 h-full justify-end group relative cursor-pointer z-10">
-                                                                {isFastest && (
-                                                                    <span className="absolute -top-6 left-1/2 -translate-x-1/2 bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-mono font-black px-1.5 py-0.5 rounded text-[9px] tracking-wider whitespace-nowrap pointer-events-none">
-                                                                        BEST
-                                                                    </span>
-                                                                )}
-
-                                                                {/* 스마트 위치 보정 툴팁 */}
-                                                                <div className={`absolute bottom-full mb-2 hidden group-hover:block bg-slate-900 text-white text-[11px] p-2.5 rounded-xl shadow-xl z-50 w-52 pointer-events-none border border-slate-700/80 text-center ${tooltipPosClass}`}>
-                                                                    <div className="font-bold text-slate-200">
-                                                                        {st.isCurrent ? `${st.stage}단계 진행 중` : `${st.stage}단계 마일스톤`}
-                                                                    </div>
-                                                                    <div className="text-[10px] font-mono text-slate-300 mt-0.5 tabular-nums">
-                                                                        {formatNumber(st.fromVal, displayMode)}만 → {formatNumber(st.toVal, displayMode)}만
-                                                                    </div>
-                                                                    <div className="text-[9px] font-mono text-slate-400 mt-1 border-t border-slate-800 pt-1 tabular-nums">
-                                                                        {st.startDate || st.dateReached} ~ {st.dateReached}
-                                                                    </div>
-                                                                    <div className="mt-1 font-mono font-black text-emerald-400 text-xs tabular-nums">
-                                                                        {st.isCurrent ? `${st.days}일째 진행` : `${st.days}일 소요`}
-                                                                    </div>
-                                                                    {st.speedDiff !== null && (
-                                                                        <div className="text-[10px] text-slate-400 mt-0.5">
-                                                                            {st.speedDiff > 0 ? `이전 대비 -${st.speedDiff}일 단축` : `이전 대비 +${Math.abs(st.speedDiff)}일`}
-                                                                        </div>
-                                                                    )}
-                                                                </div>
-
-                                                                <span className={`text-[10px] font-mono font-bold tabular-nums ${
-                                                                    st.isCurrent ? 'text-blue-600 dark:text-blue-400' : isFast ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'
-                                                                }`}>
-                                                                    {st.isCurrent ? `${st.days}d` : `${st.days}d`}
-                                                                </span>
-
-                                                                <div
-                                                                    className={`w-full max-w-[30px] rounded-t-md transition-all duration-300 group-hover:opacity-90 ${
-                                                                        st.isCurrent
-                                                                            ? 'bg-blue-500/25 border border-dashed border-blue-500'
-                                                                            : isFastest
-                                                                                ? 'bg-emerald-500 ring-2 ring-emerald-500/25'
-                                                                                : isFast
-                                                                                    ? 'bg-emerald-500/80'
-                                                                                    : isSlow
-                                                                                        ? 'bg-slate-300 dark:bg-slate-700'
-                                                                                        : 'bg-blue-500/75'
-                                                                    }`}
-                                                                    style={{ height: `${heightPercent}%` }}
-                                                                />
-
-                                                                <span className="text-[9px] font-mono font-semibold text-slate-400 dark:text-slate-500 truncate max-w-[42px] text-center tabular-nums">
-                                                                    {formatNumber(st.toVal, displayMode)}
-                                                                </span>
-                                                            </div>
-                                                        );
-                                                    })}
-                                                </>
+                                                <button
+                                                    key={stepVal}
+                                                    type="button"
+                                                    onClick={() => { setSnowballCustomEditing(false); applyStep(stepVal); }}
+                                                    className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer tabular-nums ${
+                                                        active
+                                                            ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-2xs'
+                                                            : 'bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700 hover:border-slate-300 hover:text-slate-800 dark:hover:text-slate-200'
+                                                    }`}
+                                                >
+                                                    {stepVal >= 10000 ? `${stepVal / 10000}억` : `${stepVal.toLocaleString()}만`}
+                                                </button>
                                             );
-                                        })()}
+                                        })}
+                                        {snowballCustomEditing ? (
+                                            <span className="inline-flex items-center gap-1 ml-0.5">
+                                                <input
+                                                    type="number"
+                                                    autoFocus
+                                                    placeholder="만원"
+                                                    className="w-20 px-2 py-1 text-right text-[11px] font-black bg-white dark:bg-slate-800 border border-indigo-400 rounded-lg outline-none text-slate-900 dark:text-white tabular-nums"
+                                                    value={snowballCustomDraft}
+                                                    onChange={(e) => setSnowballCustomDraft(e.target.value)}
+                                                    onBlur={() => {
+                                                        if (snowballCustomDraft.trim()) applyStep(snowballCustomDraft);
+                                                        setSnowballCustomEditing(false);
+                                                    }}
+                                                    onKeyDown={(e) => {
+                                                        if (e.key === 'Enter') {
+                                                            if (snowballCustomDraft.trim()) applyStep(snowballCustomDraft);
+                                                            setSnowballCustomEditing(false);
+                                                        } else if (e.key === 'Escape') {
+                                                            setSnowballCustomEditing(false);
+                                                        }
+                                                    }}
+                                                />
+                                            </span>
+                                        ) : (
+                                            <button
+                                                type="button"
+                                                onClick={() => { setSnowballCustomDraft(String(historyMetrics.snowballStep)); setSnowballCustomEditing(true); }}
+                                                className="px-2 py-1 rounded-lg text-[11px] font-bold bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-dashed border-slate-300 dark:border-slate-700 hover:border-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors cursor-pointer"
+                                            >
+                                                직접입력
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
 
-                                {/* 4. 막대 색상 범례 가이드 */}
-                                <div className="flex flex-wrap items-center justify-center gap-4 text-[10px] text-slate-500 dark:text-slate-400 pt-1">
-                                    <span className="flex items-center gap-1.5 font-semibold">
-                                        <span className="w-2 h-2 rounded-xs bg-emerald-500" />
-                                        <span>빠른 돌파 (-25% 이하)</span>
-                                    </span>
-                                    <span className="flex items-center gap-1.5 font-semibold">
-                                        <span className="w-2 h-2 rounded-xs bg-blue-500/75" />
-                                        <span>평균 페이스</span>
-                                    </span>
-                                    <span className="flex items-center gap-1.5 font-semibold">
-                                        <span className="w-2 h-2 rounded-xs bg-slate-300 dark:bg-slate-700" />
-                                        <span>완만 (+30% 이상)</span>
-                                    </span>
-                                    <span className="flex items-center gap-1.5 font-semibold">
-                                        <span className="w-2 h-2 rounded-xs bg-blue-500/25 border border-dashed border-blue-500" />
-                                        <span>진행 중</span>
-                                    </span>
+                                {/* 2. 4열 클린 핵심 지표 스트립 */}
+                                <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 divide-x divide-slate-100 dark:divide-slate-800 border-b border-slate-100 dark:border-slate-800">
+                                    <div className="px-4 py-2.5">
+                                        <div className="text-[10px] font-bold text-slate-400">현재 성장 페이스</div>
+                                        <div className="text-sm font-black text-slate-900 dark:text-white tabular-nums mt-0.5">
+                                            월평균 {historyMetrics.monthlyPace >= 0 ? '+' : ''}{formatNumber(historyMetrics.monthlyPace, displayMode)}만
+                                        </div>
+                                    </div>
+                                    <div className="px-4 py-2.5">
+                                        <div className="text-[10px] font-bold text-slate-400">다음 돌파 예상</div>
+                                        <div className="text-sm font-black text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
+                                            D-{historyMetrics.nextDDay}일 <span className="text-[11px] font-bold text-slate-400">({(currentStage?.progressPct || 0).toFixed(0)}%)</span>
+                                        </div>
+                                    </div>
+                                    <div className="px-4 py-2.5">
+                                        <div className="text-[10px] font-bold text-slate-400">역대 최단 돌파</div>
+                                        <div className="text-sm font-black text-indigo-600 dark:text-indigo-400 tabular-nums mt-0.5">
+                                            {historyMetrics.fastestStage ? `${historyMetrics.fastestStage.days}일` : '-'}
+                                            {historyMetrics.fastestStage && <span className="text-[10px] font-semibold text-slate-400 ml-1">({historyMetrics.fastestStage.stage}단계)</span>}
+                                        </div>
+                                    </div>
+                                    <div className="px-4 py-2.5">
+                                        <div className="text-[10px] font-bold text-slate-400">가속 추세</div>
+                                        <div className="text-sm font-black text-slate-900 dark:text-white tabular-nums mt-0.5">
+                                            {historyMetrics.accelerationStreak >= 2 ? (
+                                                <span className="text-emerald-600 dark:text-emerald-400">{historyMetrics.accelerationStreak}구간 연속 단축</span>
+                                            ) : historyMetrics.accelerationStreak === 1 ? (
+                                                <span className="text-blue-600 dark:text-blue-400">직전 구간 단축</span>
+                                            ) : (
+                                                <span className="text-slate-600 dark:text-slate-300">평균 {historyMetrics.averageDays}일 페이스</span>
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* 3. 상단 1줄 인스펙터 바 + 막대 차트 (pt-24 빈 구멍 제거) */}
+                                <div className="p-4 space-y-3" onMouseLeave={() => setHoveredSnowballStage(null)}>
+                                    {/* 1줄 고정 인스펙터 */}
+                                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/70 text-xs">
+                                        {inspectedStage ? (
+                                            <>
+                                                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0 tabular-nums">
+                                                    <span className={`text-[10px] font-black px-1.5 py-0.5 rounded ${
+                                                        inspectedStage.isProjected
+                                                            ? 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                                                            : inspectedStage.isCurrent
+                                                                ? 'bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300'
+                                                                : 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300'
+                                                    }`}>
+                                                        {inspectedStage.isProjected
+                                                            ? `${inspectedStage.stage}단계 예상`
+                                                            : inspectedStage.isCurrent
+                                                                ? `${inspectedStage.stage}단계 진행중`
+                                                                : `${inspectedStage.stage}단계 돌파`}
+                                                    </span>
+                                                    <span className="font-black text-slate-900 dark:text-white font-mono">
+                                                        {formatNumber(inspectedStage.fromVal, displayMode)}만 → {formatNumber(inspectedStage.toVal, displayMode)}만
+                                                    </span>
+                                                    <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 font-mono">
+                                                        {inspectedStage.isProjected
+                                                            ? `약 ${inspectedStage.days}일 예상 (${inspectedStage.expectedMonth})`
+                                                            : inspectedStage.isCurrent
+                                                                ? `${inspectedStage.days}일째 (${(inspectedStage.progressPct || 0).toFixed(0)}%)`
+                                                                : `${inspectedStage.days}일 소요`}
+                                                    </span>
+                                                    {inspectedStage.speedDiff !== undefined && inspectedStage.speedDiff !== null && !inspectedStage.isProjected && (
+                                                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                                            inspectedStage.speedDiff > 0
+                                                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
+                                                                : 'bg-rose-50 dark:bg-rose-950/50 text-rose-500'
+                                                        }`}>
+                                                            {inspectedStage.speedDiff > 0 ? `-${inspectedStage.speedDiff}일 단축` : `+${Math.abs(inspectedStage.speedDiff)}일`}
+                                                            {inspectedStage.accelRatio && inspectedStage.accelRatio >= 1.1 ? ` (${inspectedStage.accelRatio.toFixed(1)}x)` : ''}
+                                                        </span>
+                                                    )}
+                                                    {!inspectedStage.isProjected && (
+                                                        <span className="text-[10px] font-mono text-slate-400 hidden md:inline">
+                                                            {inspectedStage.startDate || inspectedStage.dateReached} ~ {inspectedStage.dateReached}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="flex items-center gap-2 shrink-0">
+                                                    {!inspectedStage.isProjected && (
+                                                        <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 hidden sm:inline">
+                                                            막대 클릭 시 구간 Diff 열기
+                                                        </span>
+                                                    )}
+                                                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 tabular-nums">
+                                                        평균 {historyMetrics.averageDays}일
+                                                    </span>
+                                                </div>
+                                            </>
+                                        ) : null}
+                                    </div>
+
+                                    {/* 깔끔한 막대 차트 (상단 거대 여백 제거 + 미래 2구간 점선 막대 포함) */}
+                                    <div className="overflow-x-auto custom-scrollbar pt-5 pb-1">
+                                        <div className="relative flex items-end gap-2 sm:gap-3 min-w-[540px] h-36 px-2 border-b border-slate-200 dark:border-slate-800">
+                                            {/* 평균 일수 점선 가이드라인 */}
+                                            <div
+                                                className="pointer-events-none absolute left-0 right-0 border-t border-dashed border-slate-300 dark:border-slate-700 z-0"
+                                                style={{ bottom: `${avgLineBottomPct}%` }}
+                                            />
+                                            {allChartStages.map((st, idx) => {
+                                                const heightPercent = Math.min(100, Math.max(12, ((st.days || 0) / maxDays) * 100));
+                                                const isFast = st.isCompleted && st.days <= historyMetrics.averageDays * 0.75;
+                                                const isSlow = st.isCompleted && st.days >= historyMetrics.averageDays * 1.3;
+                                                const isFastest = historyMetrics.fastestStage && st.isCompleted && st.stage === historyMetrics.fastestStage.stage;
+                                                const isSelected = inspectedStage && inspectedStage.stage === st.stage;
+
+                                                return (
+                                                    <div
+                                                        key={`${st.stage}-${st.isProjected ? 'proj' : 'real'}`}
+                                                        onMouseEnter={() => setHoveredSnowballStage(st)}
+                                                        onClick={() => {
+                                                            if (st.isProjected) return;
+                                                            const validHist = (Array.isArray(assetHistory) ? assetHistory : [])
+                                                                .filter(h => h && h.date)
+                                                                .sort((a, b) => new Date(a.date) - new Date(b.date));
+                                                            const snapToNearestDate = (dateStr) => {
+                                                                if (!dateStr || validHist.length === 0) return dateStr;
+                                                                const exact = validHist.find(h => h.date === dateStr);
+                                                                if (exact) return exact.date;
+                                                                const targetMs = new Date(dateStr).getTime();
+                                                                let best = validHist[0];
+                                                                let bestDiff = Math.abs(new Date(best.date).getTime() - targetMs);
+                                                                for (let i = 1; i < validHist.length; i++) {
+                                                                    const d = Math.abs(new Date(validHist[i].date).getTime() - targetMs);
+                                                                    if (d < bestDiff) {
+                                                                        bestDiff = d;
+                                                                        best = validHist[i];
+                                                                    }
+                                                                }
+                                                                return best.date;
+                                                            };
+                                                            const snappedBase = snapToNearestDate(st.startDate || st.dateReached);
+                                                            const snappedTarget = st.isCurrent ? 'LIVE' : snapToNearestDate(st.dateReached);
+                                                            if (historyPeriod !== 'ALL') setHistoryPeriod('ALL');
+                                                            if (snappedBase) setHistoryDiffBaseDate(snappedBase);
+                                                            if (snappedTarget) setHistoryDiffTargetDate(snappedTarget);
+                                                            setIsHistoryDiffOpen(true);
+                                                            if (window.addToast) {
+                                                                window.addToast(`${st.stage}단계 구간(${snappedBase} ~ ${st.isCurrent ? '현재' : snappedTarget}) 스냅샷 비교를 열었습니다.`, 'info');
+                                                            }
+                                                        }}
+                                                        className={`flex-1 min-w-[38px] flex flex-col items-center gap-1 h-full justify-end relative z-10 transition-opacity ${
+                                                            st.isProjected ? 'cursor-default opacity-80' : 'cursor-pointer'
+                                                        }`}
+                                                    >
+                                                        {isFastest && (
+                                                            <span className="absolute -top-4 left-1/2 -translate-x-1/2 bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-mono font-black px-1.5 py-0.2 rounded text-[8px] tracking-wider whitespace-nowrap pointer-events-none">
+                                                                BEST
+                                                            </span>
+                                                        )}
+
+                                                        <span className={`text-[10px] font-mono font-bold tabular-nums ${
+                                                            st.isProjected
+                                                                ? 'text-slate-400 dark:text-slate-500'
+                                                                : st.isCurrent
+                                                                    ? 'text-blue-600 dark:text-blue-400'
+                                                                    : isFast
+                                                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                                                        : 'text-slate-500 dark:text-slate-400'
+                                                        }`}>
+                                                            {st.isProjected ? `~${st.days}d` : `${st.days}d`}
+                                                        </span>
+
+                                                        <div
+                                                            className={`w-full max-w-[32px] rounded-t-md transition-all duration-200 ${
+                                                                st.isProjected
+                                                                    ? 'bg-slate-100/70 dark:bg-slate-800/50 border border-dashed border-slate-300 dark:border-slate-600'
+                                                                    : st.isCurrent
+                                                                        ? 'bg-blue-500/20 border border-dashed border-blue-500'
+                                                                        : isFastest
+                                                                            ? 'bg-emerald-500 ring-2 ring-emerald-500/25'
+                                                                            : isFast
+                                                                                ? 'bg-emerald-500/85'
+                                                                                : isSlow
+                                                                                    ? 'bg-slate-300 dark:bg-slate-700'
+                                                                                    : 'bg-blue-500/80'
+                                                            } ${isSelected ? 'scale-x-105 brightness-105 ring-2 ring-indigo-500/40' : ''}`}
+                                                            style={{ height: `${heightPercent}%` }}
+                                                        />
+
+                                                        <span className="text-[9px] font-mono font-semibold text-slate-400 dark:text-slate-500 truncate max-w-[46px] text-center tabular-nums">
+                                                            {st.isProjected ? st.expectedMonth : formatNumber(st.toVal, displayMode)}
+                                                        </span>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+
+                                    {/* 범례 */}
+                                    <div className="flex flex-wrap items-center justify-center gap-4 text-[10px] text-slate-500 dark:text-slate-400 pt-0.5">
+                                        <span className="flex items-center gap-1.5 font-semibold">
+                                            <span className="w-2 h-2 rounded-xs bg-emerald-500" />
+                                            빠른 돌파 (-25% 이하)
+                                        </span>
+                                        <span className="flex items-center gap-1.5 font-semibold">
+                                            <span className="w-2 h-2 rounded-xs bg-blue-500/80" />
+                                            평균 페이스
+                                        </span>
+                                        <span className="flex items-center gap-1.5 font-semibold">
+                                            <span className="w-2 h-2 rounded-xs bg-slate-300 dark:bg-slate-700" />
+                                            완만 (+30% 이상)
+                                        </span>
+                                        <span className="flex items-center gap-1.5 font-semibold">
+                                            <span className="w-2 h-2 rounded-xs bg-blue-500/20 border border-dashed border-blue-500" />
+                                            진행 중
+                                        </span>
+                                        <span className="flex items-center gap-1.5 font-semibold">
+                                            <span className="w-2 h-2 rounded-xs bg-slate-100 dark:bg-slate-800 border border-dashed border-slate-400" />
+                                            향후 예상
+                                        </span>
+                                    </div>
                                 </div>
                             </div>
-
-                        </div>
-                    )}
+                        );
+                    })()}
                     {/* 🎛️ [실시간 인터랙티브 헤더 HUD] 토스/로빈후드 스타일 마우스 스크러빙 정보 바 */}
                     <div className="mb-3 mx-4 p-4 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200/90 dark:border-slate-700 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-all">
                         <div className="space-y-1">
@@ -10374,29 +10661,9 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
 
                 return (
                 <div className="space-y-4"> 
-                    {/* 고밀도 프로 툴바: 검색 + 컴팩트 카드/고밀도 표 전환 + 모두 접기 */}
+                    {/* 고밀도 프로 툴바: 컴팩트 카드/고밀도 표 전환 + 밀도 + 모두 접기 */}
                     {!isExporting && (
-                        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-                            <div className="relative flex-1 max-w-md">
-                                <svg className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-                                <input
-                                    type="text"
-                                    value={assetSearchQuery}
-                                    onChange={(e) => setAssetSearchQuery(e.target.value)}
-                                    placeholder="전체 자산·부채 항목 검색..."
-                                    className="w-full pl-9 pr-8 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-all"
-                                />
-                                {assetSearchQuery && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setAssetSearchQuery('')}
-                                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
-                                    >
-                                        ✕
-                                    </button>
-                                )}
-                            </div>
-
+                        <div className="flex items-center justify-end gap-2 flex-wrap">
                             <div className="flex items-center gap-2 flex-wrap">
                                 <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700 text-xs font-bold">
                                     <button
@@ -11110,7 +11377,7 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                         const sectorPct = currentSectorTotals[sectorKey]?.percentage || 0;
 
                             return (
-                                <div key={sectorKey} className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xs border border-slate-200/80 dark:border-slate-800 overflow-hidden transition-all">
+                                <div key={sectorKey} id={`sector-block-${sectorKey}`} className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xs border border-slate-200/80 dark:border-slate-800 overflow-hidden transition-all scroll-mt-18">
                                     {/* Clean Fintech 섹터 아코디언 헤더 (좌측 컬러 액센트 바) */}
                                     <div className="px-4 py-3 flex flex-wrap justify-between items-center gap-2 border-b border-slate-100 dark:border-slate-800 relative">
                                         <span className="absolute left-0 top-0 bottom-0 w-1" style={{ backgroundColor: accentColor }} />
@@ -11247,18 +11514,46 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                                                     const isTagFilterMatched = Boolean(selectedPurposeTag && assetPurposeTags.some(t => (t.label || '').trim() === selectedPurposeTag));
                                                     const isTagEditorOpen = expandedTagAssetKey === assetKey;
                                                     const currentDraft = tagDrafts[assetKey] || { label: '', amount: '', type: 'allocate' };
+                                                    const cardInlineWarning = assetInlineWarningMap.get(`${sectorKey}::${asset.name}`) || assetInlineWarningMap.get(`*::${asset.name}`) || null;
+                                                    const isWarningHighlighted = highlightedWarningAssetKey === assetKey;
 
                                                     return (
                                                         <div 
-                                                            key={assetKey} 
+                                                            key={assetKey}
+                                                            id={`asset-card-${assetKey}`}
                                                             className={`rounded-xl p-3 sm:p-3.5 transition-all duration-200 relative border flex flex-col justify-between group/card ${
-                                                                hasPhaseDiff
-                                                                    ? 'bg-amber-50/30 dark:bg-amber-950/20 border-amber-400 dark:border-amber-500/80 ring-2 ring-amber-400/40 shadow-md'
-                                                                    : isTagFilterMatched
-                                                                        ? 'bg-indigo-50/30 dark:bg-indigo-950/25 border-indigo-400 dark:border-indigo-500 ring-2 ring-indigo-400/40 shadow-md'
-                                                                        : 'bg-white dark:bg-slate-800/90 border-slate-200/80 dark:border-slate-700/60 hover:border-blue-300 dark:hover:border-blue-500 hover:shadow-md'
+                                                                isWarningHighlighted
+                                                                    ? 'bg-rose-50/60 dark:bg-rose-950/35 border-rose-500 ring-2 ring-rose-500/70 shadow-lg'
+                                                                    : hasPhaseDiff
+                                                                        ? 'bg-amber-50/30 dark:bg-amber-950/20 border-amber-400 dark:border-amber-500/80 ring-2 ring-amber-400/40 shadow-md'
+                                                                        : isTagFilterMatched
+                                                                            ? 'bg-indigo-50/30 dark:bg-indigo-950/25 border-indigo-400 dark:border-indigo-500 ring-2 ring-indigo-400/40 shadow-md'
+                                                                            : 'bg-white dark:bg-slate-800/90 border-slate-200/80 dark:border-slate-700/60 hover:border-blue-300 dark:hover:border-blue-500 hover:shadow-md'
                                                             } ${excludedAssetIds.includes(asset.id) ? 'opacity-70 bg-rose-50/20 dark:bg-rose-950/10 border-rose-200 dark:border-rose-900/40' : ''}`}
                                                         >
+                                                            {/* [신규] 계좌 카드 인라인 시뮬레이션 경고 배지 */}
+                                                            {cardInlineWarning && !isExporting && (
+                                                                <div className={`mb-2 px-2.5 py-1 rounded-lg border flex items-center justify-between gap-2 text-[11px] ${
+                                                                    cardInlineWarning.severity === 'critical'
+                                                                        ? 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/70 text-rose-700 dark:text-rose-300'
+                                                                        : cardInlineWarning.severity === 'warning'
+                                                                            ? 'bg-amber-50/90 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-300'
+                                                                            : 'bg-sky-50/90 dark:bg-sky-950/40 border-sky-200 dark:border-sky-800/70 text-sky-700 dark:text-sky-300'
+                                                                }`}>
+                                                                    <span className="font-extrabold truncate flex items-center gap-1.5" title={cardInlineWarning.title}>
+                                                                        <span>⚠️</span>
+                                                                        <span>{cardInlineWarning.badgeText}</span>
+                                                                    </span>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => toggleDismissWarning(cardInlineWarning.groupKey)}
+                                                                        className="text-[10px] font-bold opacity-70 hover:opacity-100 underline shrink-0 cursor-pointer"
+                                                                        title="의도된 설정이라면 이 경고를 숨깁니다"
+                                                                    >
+                                                                        확인함
+                                                                    </button>
+                                                                </div>
+                                                            )}
                                                             {/* [신규] 타임라인(미래 분기점) 편집 시 변경점(Diff) 배지 및 개별 초기화 바 */}
                                                             {editingPhase && hasPhaseDiff && (
                                                                 <div className="mb-3 px-2.5 py-2 rounded-xl bg-amber-100/80 dark:bg-amber-950/70 border border-amber-300/80 dark:border-amber-700/70 flex flex-wrap items-center justify-between gap-2">
@@ -13176,6 +13471,24 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                                 </div>
 
                                 <div id="header-actions" className="hidden sm:flex items-center gap-2 sm:gap-3"> 
+                                    {/* 글로벌 통합 검색 트리거 (스크린샷 아이콘 좌측) */}
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsGlobalSearchOpen(true)}
+                                        className="flex items-center justify-between gap-2 w-44 md:w-64 lg:w-80 px-3.5 py-1.5 rounded-full bg-slate-100/90 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700/80 border border-slate-200/80 dark:border-slate-700 text-slate-500 dark:text-slate-300 text-xs font-semibold transition-all cursor-pointer"
+                                        title="통합 검색 (Ctrl+K)"
+                                    >
+                                        <span className="flex items-center gap-2 min-w-0">
+                                            <svg className="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
+                                                <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 105.25 5.25a7.5 7.5 0 0011.4 11.4z" />
+                                            </svg>
+                                            <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">통합 검색</span>
+                                        </span>
+                                        <kbd className="hidden lg:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-medium text-slate-400/65 dark:text-slate-500/80 bg-white/60 dark:bg-slate-900/50 rounded border border-slate-200/60 dark:border-slate-700/50 shrink-0">
+                                            Ctrl K
+                                        </kbd>
+                                    </button>
+
                                     {/* 글로벌 액션 버튼들 */}
                                     <div className="flex items-center gap-1 mr-2 px-3 py-1 bg-gray-50 dark:bg-gray-900/50 rounded-full border dark:border-gray-700">
                                         <button onClick={() => setIsScreenshotModalOpen(true)} className="p-1.5 text-gray-500 hover:text-emerald-600 transition-colors cursor-pointer" title="스크린샷으로 자산 업데이트"><svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" /></svg></button>
@@ -13205,8 +13518,18 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                                     </button>
                                 </div>
 
-                                {/* [모바일 전용 우측 액션: 미니 실행취소 & 사이드 드로어 메뉴] */}
-                                <div className="sm:hidden flex items-center gap-2">
+                                {/* [모바일 전용 우측 액션: 통합 검색, 미니 실행취소 & 사이드 드로어 메뉴] */}
+                                <div className="sm:hidden flex items-center gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsGlobalSearchOpen(true)}
+                                        className="p-1.5 rounded-xl bg-gray-50 dark:bg-gray-700/60 border border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-300"
+                                        title="통합 검색"
+                                    >
+                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 105.25 5.25a7.5 7.5 0 0011.4 11.4z" />
+                                        </svg>
+                                    </button>
                                     <div className="flex items-center bg-gray-50 dark:bg-gray-700/60 rounded-xl border border-gray-200 dark:border-gray-600 p-0.5">
                                         <button onClick={() => { undo(); addToast('실행 취소되었습니다.', 'info'); }} disabled={!canUndo} className="p-1.5 text-gray-600 dark:text-gray-300 disabled:opacity-25" title="실행 취소">
                                             <svg xmlns="http://www.w3.org/2000/svg" className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" /></svg>
@@ -13767,6 +14090,7 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                                         savingsRate={monthlySalary > 0 ? ((totalSectorMonthlyContrib + autoDepositAmount) / monthlySalary * 100) : 0}
                                         assetHistory={assetHistory}
                                         displayMode={displayMode}
+                                        initialFeatureId={targetToolFeatureId}
                                         onUpdateAppDataField={(field, val) => setAppData(prev => ({ ...prev, [field]: val }))}
                                         onNavigateToVisualization={() => {
                                             setActiveTab('visualization');
@@ -13863,19 +14187,149 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
         onOpenScreenshotModal={() => setIsScreenshotModalOpen(true)}
         enableLiveQuotes={enableLiveQuotes}
         setEnableLiveQuotes={setEnableLiveQuotes}
+        totalMonthlyExpense={totalMonthlyExpense}
+        totalSectorMonthlyContrib={totalSectorMonthlyContrib}
+        assetHistory={assetHistory}
+        onJumpToSector={(sectorKey, itemId) => {
+            setActiveTab('input');
+            setSelectedMenuPanel('assets');
+            setActivePanel('assets');
+            setHiddenSectors(prev => prev[sectorKey] ? { ...prev, [sectorKey]: false } : prev);
+            setTimeout(() => {
+                const targetEl = (itemId && document.getElementById(`asset-card-${itemId}`))
+                    || document.getElementById(`sector-block-${sectorKey}`)
+                    || document.getElementById('assets');
+                if (targetEl) targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }, 90);
+        }}
     />
     
-    {calculation.warnings && calculation.warnings.length > 0 && (
-        <div className="mt-4 p-4 bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-900/50 border-l-4 border-l-rose-500 rounded-xl">
-            <h3 className="text-xs font-black text-rose-700 dark:text-rose-400 mb-1.5 flex items-center gap-1.5">
-                <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
-                <span>시뮬레이션 확인 필요 ({calculation.warnings.length}건)</span>
-            </h3>
-            <ul className="text-xs text-rose-700/90 dark:text-rose-300 list-disc list-inside space-y-1 max-h-40 overflow-y-auto">
-                {calculation.warnings.map((w, i) => (
-                    <li key={i}>[{w.month === '설정' ? '설정' : `${String(w.year).slice(2)}년 ${w.monthNum}월(${w.month}개월 뒤)`}] {w.message}</li>
-                ))}
-            </ul>
+    {(activeWarningGroups.length > 0 || dismissedWarningGroups.length > 0) && (
+        <div className="mt-3 px-4 py-3 bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
+                    <h3 className="text-xs font-black text-slate-800 dark:text-slate-100">확인 필요</h3>
+                    {activeWarningGroups.length > 0 ? (
+                        <span className="text-[11px] font-mono font-bold text-slate-400">{activeWarningGroups.length}건</span>
+                    ) : (
+                        <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">모두 확인됨</span>
+                    )}
+                </div>
+                {dismissedWarningGroups.length > 0 && (
+                    <div className="flex items-center gap-2.5 text-[11px]">
+                        <button
+                            type="button"
+                            onClick={() => setShowDismissedWarnings(prev => !prev)}
+                            className="font-semibold text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                        >
+                            {showDismissedWarnings ? '숨김 닫기' : `숨김 ${dismissedWarningGroups.length}`}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={restoreAllDismissedWarnings}
+                            className="font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                        >
+                            복원
+                        </button>
+                    </div>
+                )}
+            </div>
+
+            {activeWarningGroups.length > 0 && (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800/80 max-h-52 overflow-y-auto custom-scrollbar">
+                    {activeWarningGroups.map((g) => {
+                        const isExpanded = Boolean(expandedWarningGroups[g.groupKey]);
+                        const fmtMonth = (w) => w?.month === '설정' ? '설정' : `${String(w?.year || '').slice(2)}.${String(w?.monthNum || '').padStart(2, '0')}`;
+                        const rangeLabel = g.count > 1 ? `${fmtMonth(g.first)}~${fmtMonth(g.last)} (${g.count}회)` : fmtMonth(g.first);
+                        const dotColor = g.severity === 'critical' ? 'bg-rose-500' : g.severity === 'warning' ? 'bg-amber-500' : 'bg-sky-500';
+                        const badgeText = g.severity === 'critical' ? 'text-rose-600 dark:text-rose-400' : g.severity === 'warning' ? 'text-amber-600 dark:text-amber-400' : 'text-sky-600 dark:text-sky-400';
+                        const sevLabel = g.severity === 'critical' ? '위험' : g.severity === 'warning' ? '주의' : '설정';
+
+                        return (
+                            <div key={g.groupKey} className="py-2 text-xs">
+                                <div className="flex items-center justify-between gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => jumpToWarningTarget(g)}
+                                        className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer group"
+                                        title={g.targetAssetName ? `[${g.targetAssetName}] 항목으로 이동` : '자산 설정으로 이동'}
+                                    >
+                                        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
+                                        <span className={`text-[10px] font-black shrink-0 ${badgeText}`}>{sevLabel}</span>
+                                        <span className="font-bold text-slate-800 dark:text-slate-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 truncate">
+                                            {g.title}
+                                        </span>
+                                        {g.firstShortfall > 0 && (
+                                            <span className="font-mono text-[11px] font-black text-rose-600 dark:text-rose-400 shrink-0 tabular-nums">
+                                                -{g.firstShortfall.toLocaleString()}만
+                                            </span>
+                                        )}
+                                        <span className="hidden sm:inline font-mono text-[10px] text-slate-400 shrink-0 tabular-nums">
+                                            {rangeLabel}
+                                        </span>
+                                    </button>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                        {g.count > 1 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setExpandedWarningGroups(prev => ({ ...prev, [g.groupKey]: !prev[g.groupKey] }))}
+                                                className="px-1.5 py-0.5 rounded text-[10px] font-bold text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                                title="월별 상세 보기"
+                                            >
+                                                {isExpanded ? '▴' : '▾'}
+                                            </button>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={() => jumpToWarningTarget(g)}
+                                            className="px-2 py-0.5 rounded-md text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 cursor-pointer"
+                                        >
+                                            보기 →
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => toggleDismissWarning(g.groupKey)}
+                                            className="p-1 rounded-md text-slate-300 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
+                                            title="확인함 (숨기기)"
+                                        >
+                                            ✕
+                                        </button>
+                                    </div>
+                                </div>
+
+                                {isExpanded && g.count > 1 && (
+                                    <ul className="mt-1.5 ml-3.5 pl-2.5 border-l border-slate-200 dark:border-slate-700 space-y-1 text-[11px] text-slate-500 dark:text-slate-400 max-h-28 overflow-y-auto custom-scrollbar">
+                                        {g.items.map((w, idx) => (
+                                            <li key={idx} className="flex items-start gap-1.5">
+                                                <span className="font-mono text-[10px] text-slate-400 shrink-0">{fmtMonth(w)}</span>
+                                                <span>{w.message}</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+
+            {showDismissedWarnings && dismissedWarningGroups.length > 0 && (
+                <div className="pt-2 mt-1 border-t border-dashed border-slate-200 dark:border-slate-800 space-y-1">
+                    {dismissedWarningGroups.map((g) => (
+                        <div key={g.groupKey} className="flex items-center justify-between gap-2 py-1 text-[11px] text-slate-400">
+                            <span className="truncate line-through">{g.title}{g.count > 1 ? ` (${g.count}회)` : ''}</span>
+                            <button
+                                type="button"
+                                onClick={() => toggleDismissWarning(g.groupKey)}
+                                className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline shrink-0 cursor-pointer"
+                            >
+                                복원
+                            </button>
+                        </div>
+                    ))}
+                </div>
+            )}
         </div>
     )}
 </div>;
@@ -14124,23 +14578,25 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                         </svg>
                     </button>
 
-                    {calculation.warnings?.length > 0 && (
+                    {activeWarningGroups.length > 0 && (
                         <div className="fixed bottom-[112px] lg:bottom-6 left-4 lg:left-6 z-[90] flex flex-col items-start gap-2 pointer-events-none">
                             <div className="group relative pointer-events-auto">
-                                <div className="absolute bottom-full left-0 pb-3 w-72 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto transform translate-y-2 group-hover:translate-y-0 duration-200">
+                                <div className="absolute bottom-full left-0 pb-3 w-80 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none group-hover:pointer-events-auto transform translate-y-2 group-hover:translate-y-0 duration-200">
                                     <div className="bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-rose-200/80 dark:border-rose-900/50 p-4 text-xs text-slate-700 dark:text-slate-300">
                                         <div className="font-bold text-rose-600 dark:text-rose-400 mb-2 border-b border-rose-100 dark:border-rose-900/50 pb-2 flex justify-between items-center">
-                                            <span>설정 확인 필요</span>
-                                            <span className="bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 px-1.5 py-0.5 rounded text-[10px] font-mono">{calculation.warnings.length}건</span>
+                                            <span>확인 필요</span>
+                                            <span className="bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 px-1.5 py-0.5 rounded text-[10px] font-mono">{activeWarningGroups.length}건</span>
                                         </div>
                                         <ul className="space-y-2 max-h-48 overflow-y-auto custom-scrollbar">
-                                            {calculation.warnings.slice(0, 5).map((w, i) => (
-                                                <li key={i} className="flex gap-2 items-start">
-                                                    <span className="text-rose-500 mt-0.5">•</span>
-                                                    <span className="leading-relaxed"><span className="font-bold text-slate-900 dark:text-slate-100">[{w.month === '설정' ? '설정' : `${String(w.year).slice(2)}년 ${w.monthNum}월(${w.month}개월 뒤)`}]</span> {w.message}</span>
+                                            {activeWarningGroups.slice(0, 5).map((g) => (
+                                                <li key={g.groupKey} onClick={() => jumpToWarningTarget(g)} className="flex gap-2 items-start cursor-pointer hover:text-indigo-600 dark:hover:text-indigo-400">
+                                                    <span className={`mt-0.5 text-[9px] font-black px-1 rounded shrink-0 ${g.severity === 'critical' ? 'bg-rose-100 text-rose-700' : g.severity === 'warning' ? 'bg-amber-100 text-amber-700' : 'bg-sky-100 text-sky-700'}`}>
+                                                        {g.severity === 'critical' ? '위험' : g.severity === 'warning' ? '주의' : '설정'}
+                                                    </span>
+                                                    <span className="leading-relaxed">{g.title}{g.count > 1 ? ` (${g.count}회)` : ''}</span>
                                                 </li>
                                             ))}
-                                            {calculation.warnings.length > 5 && <li className="text-center text-slate-400 pt-1 italic">...외 {calculation.warnings.length - 5}건 더보기</li>}
+                                            {activeWarningGroups.length > 5 && <li className="text-center text-slate-400 pt-1 italic">...외 {activeWarningGroups.length - 5}건 더보기</li>}
                                         </ul>
                                     </div>
                                 </div>
@@ -14149,7 +14605,7 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                                     className="bg-rose-500 hover:bg-rose-600 text-white px-3.5 h-10 lg:h-11 rounded-full shadow-lg flex items-center gap-2 transition-all hover:scale-105 cursor-pointer"
                                 >
                                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
-                                    <span className="text-xs sm:text-sm font-bold">설정 주의 ({calculation.warnings.length})</span>
+                                    <span className="text-xs sm:text-sm font-bold">설정 주의 ({activeWarningGroups.length})</span>
                                 </button>
                             </div>
                         </div>
@@ -14469,6 +14925,70 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                         assetHistory={assetHistory}
                         onApplyProposal={handleApplyAIProposal}
                     />}
+                    <GlobalSearchModal
+                        isOpen={isGlobalSearchOpen}
+                        onClose={() => setIsGlobalSearchOpen(false)}
+                        assets={assets}
+                        monthlyExpenses={monthlyExpenses}
+                        expenseEvents={expenseEvents}
+                        memos={Array.isArray(memo) ? memo : (typeof memo === 'string' && memo ? [{ id: 'default', title: '기본 메모', content: memo }] : [])}
+                        scenarios={scenarios}
+                        displayMode={displayMode}
+                        onNavigatePanel={(tab, panelId) => {
+                            setActiveTab(tab);
+                            if (panelId && !['community', 'tools'].includes(tab)) {
+                                setSelectedMenuPanel(panelId);
+                                setActivePanel(panelId);
+                                setTimeout(() => {
+                                    const el = document.getElementById(panelId);
+                                    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                                }, 80);
+                            } else {
+                                window.scrollTo({ top: 0, behavior: 'smooth' });
+                            }
+                        }}
+                        onOpenTool={(featureId) => {
+                            setTargetToolFeatureId(featureId);
+                            setActiveTab('tools');
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        onJumpToAsset={(sectorKey, assetKey) => {
+                            setActiveTab('input');
+                            setSelectedMenuPanel('assets');
+                            setActivePanel('assets');
+                            setHiddenSectors(prev => prev[sectorKey] ? { ...prev, [sectorKey]: false } : prev);
+                            setHighlightedWarningAssetKey(assetKey);
+                            if (warningHighlightTimerRef.current) clearTimeout(warningHighlightTimerRef.current);
+                            warningHighlightTimerRef.current = setTimeout(() => setHighlightedWarningAssetKey(null), 2200);
+                            setTimeout(() => {
+                                const el = document.getElementById(`asset-card-${assetKey}`)
+                                    || document.getElementById(`sector-block-${sectorKey}`)
+                                    || document.getElementById('assets');
+                                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            }, 90);
+                        }}
+                        onOpenMemo={(memoIdx) => {
+                            setActiveTab('input');
+                            setSelectedMenuPanel('memo');
+                            setActivePanel('memo');
+                            setCurrentMemoIndex(memoIdx);
+                            setTimeout(() => {
+                                const el = document.getElementById('memo');
+                                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }, 80);
+                        }}
+                        onRunAction={(actionKey) => {
+                            if (actionKey === 'payday') setIsPaydayModalOpen(true);
+                            else if (actionKey === 'screenshot') setIsScreenshotModalOpen(true);
+                            else if (actionKey === 'export') saveToPDF();
+                            else if (actionKey === 'dataManage') setIsDataManageModalOpen(true);
+                            else if (actionKey === 'saveHistory') saveCurrentAsset();
+                            else if (actionKey === 'saveScenario') saveScenario();
+                            else if (actionKey === 'apiKey') setIsApiKeyModalOpen(true);
+                            else if (actionKey === 'settings') setIsSettingsModalOpen(true);
+                            else if (actionKey === 'onboarding') setIsQuickOnboardingOpen(true);
+                        }}
+                    />
                     {window.ScreenshotImportModal && <window.ScreenshotImportModal 
                         isOpen={isScreenshotModalOpen} 
                         onClose={() => setIsScreenshotModalOpen(false)} 

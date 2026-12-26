@@ -20,8 +20,20 @@ export default function CommunityView({
     const [activeCategory, setActiveCategory] = useState('all'); // 'all' | 'free' | 'finance'
     const [sortOrder, setSortOrder] = useState('latest'); // 'latest' | 'popular'
     const [searchQuery, setSearchQuery] = useState('');
+    const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
     const [selectedTag, setSelectedTag] = useState(null);
     const [myPostsOnly, setMyPostsOnly] = useState(false);
+
+    // 검색어 300ms 디바운스 (매 타자마다 DB 요청 방지 + 검색 시 1페이지로 리셋)
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setDebouncedSearchQuery(prev => {
+                if (prev !== searchQuery) setCurrentPage(1);
+                return searchQuery;
+            });
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [searchQuery]);
 
     // 데이터 상태
     const [posts, setPosts] = useState([]);
@@ -29,7 +41,31 @@ export default function CommunityView({
     const [isLoading, setIsLoading] = useState(true);
     const [currentPage, setCurrentPage] = useState(1);
     const [totalCount, setTotalCount] = useState(0);
+    const [myPostCount, setMyPostCount] = useState(0);
+    const [pendingGuestSubmit, setPendingGuestSubmit] = useState(null); // { postInputData, isEdit, authorName }
     const pageSize = 10;
+
+    // 내 포트폴리오 섹터 비중 계산 (남의 스냅샷과 비교 기능용)
+    const mySectorShares = useMemo(() => {
+        const assets = currentAppData?.assets;
+        if (!assets || typeof assets !== 'object') return null;
+        const sectorKeys = ['deposit', 'savings', 'investment', 'pension', 'realestate', 'car', 'misc'];
+        const totals = {};
+        let grandTotal = 0;
+        sectorKeys.forEach(k => {
+            const sum = (Array.isArray(assets[k]) ? assets[k] : []).reduce((acc, it) => acc + Math.max(0, Number(it?.amount || 0)), 0);
+            if (sum > 0) {
+                totals[k] = sum;
+                grandTotal += sum;
+            }
+        });
+        if (grandTotal <= 0) return null;
+        const shares = {};
+        Object.entries(totals).forEach(([k, val]) => {
+            shares[k] = Number(((val / grandTotal) * 100).toFixed(1));
+        });
+        return shares;
+    }, [currentAppData?.assets]);
 
     // 사용자 커뮤니티 프로필 상태 (닉네임, 뱃지)
     const [userProfile, setUserProfile] = useState(null);
@@ -67,7 +103,7 @@ export default function CommunityView({
             });
         }
         try {
-            const queryToSearch = selectedTag ? `#${selectedTag}` : searchQuery;
+            const queryToSearch = selectedTag ? `#${selectedTag}` : debouncedSearchQuery;
             const res = await communityService.fetchPosts(supabase, {
                 category: activeCategory,
                 sort: sortOrder,
@@ -88,7 +124,17 @@ export default function CommunityView({
         } finally {
             setIsLoading(false);
         }
-    }, [supabase, activeCategory, sortOrder, currentPage, searchQuery, selectedTag, myPostsOnly, currentUserId, currentUserEmail]);
+    }, [supabase, activeCategory, sortOrder, currentPage, debouncedSearchQuery, selectedTag, myPostsOnly, currentUserId, currentUserEmail]);
+
+    // 내 전체 작성글 수 조회 (페이지네이션 무관)
+    const loadMyPostCount = useCallback(async () => {
+        if (!currentUserId && !currentUserEmail) {
+            setMyPostCount(0);
+            return;
+        }
+        const cnt = await communityService.fetchUserPostCount(supabase, currentUserId, currentUserEmail);
+        setMyPostCount(cnt);
+    }, [supabase, currentUserId, currentUserEmail]);
 
     // 2. 주간 인기글 불러오기
     const loadWeeklyTop = useCallback(async () => {
@@ -110,20 +156,21 @@ export default function CommunityView({
         setUserProfile(profile);
     }, [supabase, currentUserId]);
 
-    // 필터/페이지/검색조건/카테고리 변경 시에만 게시글을 불러옴 (부모 리렌더 시 깜빡임 방지)
+    // 필터/페이지/디바운스된 검색조건/카테고리 변경 시에만 게시글을 불러옴
     useEffect(() => {
         loadPosts();
-    }, [activeCategory, sortOrder, currentPage, searchQuery, selectedTag, myPostsOnly, supabase]);
+    }, [activeCategory, sortOrder, currentPage, debouncedSearchQuery, selectedTag, myPostsOnly, supabase]);
 
     // 마운트 시 최초 1회만 주간 인기글 로드
     useEffect(() => {
         loadWeeklyTop();
     }, [loadWeeklyTop]);
 
-    // 사용자 ID 변경 시에만 프로필 로드
+    // 사용자 ID 변경 시 프로필 & 전체 작성글 수 로드
     useEffect(() => {
         loadUserProfile();
-    }, [currentUserId, loadUserProfile]);
+        loadMyPostCount();
+    }, [currentUserId, loadUserProfile, loadMyPostCount]);
 
     // 글 작성 모달 열기 핸들러 (작성 화면 및 스냅샷 커스텀 테스트는 로그인 없이 자유롭게 진입 가능)
     const handleOpenWriteModal = () => {
@@ -149,25 +196,21 @@ export default function CommunityView({
             }
         }
 
-        // 업로드/등록 단계에서 로그인 체크
+        // 업로드/등록 단계에서 로그인 체크 (브라우저 window.confirm 대신 인앱 모달 사용)
         if (!userId) {
-            const doLogin = window.confirm(
-                '커뮤니티 서버에 정식 등록하려면 로그인이 필요합니다.\n지금 로그인하시겠습니까?\n\n(취소 시 로컬 브라우저에 임시 저장되어 화면 및 스냅샷 기능을 테스트해 볼 수 있습니다)'
-            );
-            if (doLogin) {
-                if (onLogin) onLogin();
-                throw new Error('로그인을 진행해주세요.');
-            }
-            // 취소 선택 시 로컬 테스트 모드로 임시 등록 진행
-            userId = 'local-guest-test';
-            authorName = authorName === '익명' ? '로컬 테스터' : authorName;
+            setPendingGuestSubmit({ postInputData, isEdit, authorName });
+            return;
         }
 
+        await finalizePostSubmit({ postInputData, isEdit, userId, authorName, authorEmail });
+    };
+
+    const finalizePostSubmit = async ({ postInputData, isEdit, userId, authorName, authorEmail }) => {
         if (isEdit && postInputData.id) {
             const updated = await communityService.updatePost(supabase, postInputData.id, postInputData, userId);
             setIsWriteModalOpen(false);
             setEditingPost(null);
-            showToast('✏️ 게시글이 성공적으로 수정되었습니다!');
+            showToast('게시글이 성공적으로 수정되었습니다.');
             setPosts(prev => prev.map(p => p.id === updated.id ? { ...p, ...updated } : p));
             loadWeeklyTop();
             return;
@@ -182,9 +225,10 @@ export default function CommunityView({
 
         setIsWriteModalOpen(false);
         setEditingPost(null);
-        showToast('🎉 게시글이 성공적으로 등록되었습니다!');
+        showToast('게시글이 성공적으로 등록되었습니다.');
         loadPosts();
         loadWeeklyTop();
+        loadMyPostCount();
     };
 
     // 게시글 수정 모달 열기
@@ -323,7 +367,7 @@ export default function CommunityView({
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 onKeyDown={(e) => { if (e.key === 'Enter') loadPosts(); }}
                                 placeholder="글 제목, 내용 검색..."
-                                className="w-full pl-8 pr-7 py-1.5 bg-gray-50 dark:bg-gray-750 border border-gray-200 dark:border-gray-600 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-hidden dark:text-white"
+                                className="w-full pl-8 pr-7 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-hidden dark:text-white"
                             />
                             <svg className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -420,14 +464,14 @@ export default function CommunityView({
                     {/* 피드 게시글 목록 */}
                     <div className="space-y-3.5">
                         {isLoading ? (
-                            <div className="p-12 text-center bg-white dark:bg-slate-850 rounded-2xl border border-slate-200/80 dark:border-slate-800">
+                            <div className="p-12 text-center bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800">
                                 <div className="inline-block w-8 h-8 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin mb-3"></div>
                                 <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
                                     커뮤니티 글을 불러오는 중입니다...
                                 </p>
                             </div>
                         ) : posts.length === 0 ? (
-                            <div className="p-12 text-center bg-white dark:bg-slate-850 rounded-2xl border border-slate-200/80 dark:border-slate-800">
+                            <div className="p-12 text-center bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800">
                                 <div className="text-4xl mb-3">💬</div>
                                 <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 mb-1">
                                     등록된 게시글이 없습니다.
@@ -448,6 +492,7 @@ export default function CommunityView({
                                     key={post.id}
                                     post={post}
                                     onClick={() => handleOpenPostDetail(post.id)}
+                                    mySectorShares={mySectorShares}
                                 />
                             ))
                         )}
@@ -529,29 +574,29 @@ export default function CommunityView({
                                 </div>
 
                                 {/* 대표 뱃지 상태 표시 */}
-                                <div className="mb-3 p-2 rounded-xl bg-slate-50 dark:bg-slate-750 border border-slate-100 dark:border-slate-700/60 flex items-center justify-between text-xs">
+                                <div className="mb-3 p-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700/60 flex items-center justify-between text-xs">
                                     <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">대표 뱃지</span>
                                     <span className="font-bold text-indigo-600 dark:text-indigo-400 text-[11px] flex items-center gap-1">
                                         {(!userProfile?.selected_badge || userProfile?.selected_badge === 'tier') ? (
                                             <span>{userProfile?.tier_badge || userTier.icon} {userProfile?.tier_label || userTier.label}</span>
                                         ) : userProfile?.selected_badge === 'none' ? (
-                                            <span>🚫 뱃지 숨김</span>
+                                            <span>뱃지 숨김</span>
                                         ) : (
-                                            <span>{BADGE_META_MAP[userProfile?.selected_badge]?.icon || '🏷️'} {BADGE_META_MAP[userProfile?.selected_badge]?.label || userProfile?.selected_badge}</span>
+                                            <span>{BADGE_META_MAP[userProfile?.selected_badge]?.icon || ''} {BADGE_META_MAP[userProfile?.selected_badge]?.label || userProfile?.selected_badge}</span>
                                         )}
                                     </span>
                                 </div>
 
                                 <div className="grid grid-cols-2 gap-2 mb-3">
-                                    <div className="p-2.5 rounded-xl bg-gray-50 dark:bg-gray-750 text-center">
-                                        <div className="text-[10px] font-bold text-gray-400">작성글</div>
-                                        <div className="text-sm font-black text-gray-800 dark:text-gray-100">
-                                            {posts.filter(p => p.user_id === currentUser.id || p.author_email === currentUser.email).length}개
+                                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 text-center">
+                                        <div className="text-[10px] font-bold text-slate-400">전체 작성글</div>
+                                        <div className="text-sm font-black text-slate-800 dark:text-slate-100 tabular-nums">
+                                            {myPostCount}개
                                         </div>
                                     </div>
-                                    <div className="p-2.5 rounded-xl bg-gray-50 dark:bg-gray-750 text-center">
-                                        <div className="text-[10px] font-bold text-gray-400">보유 순자산</div>
-                                        <div className="text-sm font-black text-indigo-600 dark:text-indigo-400">
+                                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 text-center">
+                                        <div className="text-[10px] font-bold text-slate-400">보유 순자산</div>
+                                        <div className="text-sm font-black text-indigo-600 dark:text-indigo-400 tabular-nums">
                                             {currentCalculation ? `${Math.round(currentCalculation.currentNet / 10000 * 10) / 10}억` : '-'}
                                         </div>
                                     </div>
@@ -560,16 +605,16 @@ export default function CommunityView({
                                 <div className="space-y-1.5">
                                     <button
                                         onClick={() => setIsProfileModalOpen(true)}
-                                        className="w-full py-2 rounded-xl text-xs font-bold transition-all border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/50 dark:bg-indigo-950/30 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100/50 flex items-center justify-center gap-1.5"
+                                        className="w-full py-2 rounded-xl text-xs font-bold transition-all border border-indigo-200 dark:border-indigo-800/60 bg-indigo-50/50 dark:bg-indigo-950/30 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100/50 flex items-center justify-center gap-1.5 cursor-pointer"
                                     >
-                                        <span>⚙️</span> 프로필 & 뱃지 설정
+                                        <span>프로필 & 뱃지 설정</span>
                                     </button>
                                     <button
                                         onClick={() => setMyPostsOnly(prev => !prev)}
-                                        className={`w-full py-2 rounded-xl text-xs font-bold transition-all border ${
+                                        className={`w-full py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
                                             myPostsOnly
                                                 ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                                                : 'bg-white dark:bg-gray-750 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-600 hover:bg-gray-50'
+                                                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
                                         }`}
                                     >
                                         {myPostsOnly ? '✓ 전체 글 보기' : '내가 쓴 글 모아보기'}
@@ -584,7 +629,7 @@ export default function CommunityView({
                                 </p>
                                 <button
                                     onClick={onLogin}
-                                    className="w-full py-2.5 bg-white dark:bg-gray-750 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 rounded-xl text-xs font-bold flex items-center justify-center gap-2 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors shadow-xs"
+                                    className="w-full py-2.5 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold flex items-center justify-center gap-2 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors shadow-xs cursor-pointer"
                                 >
                                     <svg className="w-3.5 h-3.5" viewBox="0 0 24 24">
                                         <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
@@ -690,10 +735,71 @@ export default function CommunityView({
                 currentUser={currentUser}
                 isAdmin={isAdmin}
                 supabase={supabase}
-                onPostDeleted={handlePostDeleted}
+                mySectorShares={mySectorShares}
+                onPostDeleted={(deletedId) => {
+                    handlePostDeleted(deletedId);
+                    loadMyPostCount();
+                }}
                 onLikeToggled={handleLikeToggled}
                 onEditPost={handleStartEditPost}
             />
+
+            {/* 비로그인 등록 시 인앱 안내 모달 (window.confirm 대체) */}
+            {pendingGuestSubmit && (
+                <div
+                    className="fixed inset-0 z-[10001] flex items-center justify-center p-4 bg-slate-950/50 backdrop-blur-[2px] animate-in fade-in duration-150"
+                    onMouseDown={(e) => { if (e.target === e.currentTarget) setPendingGuestSubmit(null); }}
+                >
+                    <div className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4">
+                        <div className="space-y-1">
+                            <h3 className="text-sm font-black text-slate-900 dark:text-white">로그인이 필요합니다</h3>
+                            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                                커뮤니티 서버에 정식 등록하려면 로그인해 주세요. 로그인 없이 현재 브라우저에만 임시 저장해 미리보기 테스트를 할 수도 있습니다.
+                            </p>
+                        </div>
+                        <div className="flex flex-col gap-2">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setPendingGuestSubmit(null);
+                                    if (onLogin) onLogin();
+                                }}
+                                className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold transition-colors cursor-pointer"
+                            >
+                                로그인하고 정식 등록하기
+                            </button>
+                            <button
+                                type="button"
+                                onClick={async () => {
+                                    const payload = pendingGuestSubmit;
+                                    setPendingGuestSubmit(null);
+                                    try {
+                                        await finalizePostSubmit({
+                                            postInputData: payload.postInputData,
+                                            isEdit: payload.isEdit,
+                                            userId: 'local-guest-test',
+                                            authorName: payload.authorName === '익명' ? '로컬 테스터' : payload.authorName,
+                                            authorEmail: null
+                                        });
+                                    } catch (err) {
+                                        console.error(err);
+                                    }
+                                }}
+                                className="w-full py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors cursor-pointer"
+                            >
+                                로컬 브라우저에 임시 저장 (테스트)
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setPendingGuestSubmit(null)}
+                                className="w-full py-1.5 text-[11px] font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                            >
+                                취소
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             {/* ============================================================ */}
             {/* 👤 커뮤니티 프로필 & 뱃지 설정 모달 (실시간 소급적용) */}

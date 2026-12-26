@@ -1,5 +1,5 @@
 // AssetFlexCard.jsx - 다차원 포트폴리오 및 재무 상태 요약 카드
-import React from 'react';
+import React, { useState } from 'react';
 import { TIER_HOVER_TOOLTIP, ASSET_TIER_TABLE, BADGE_META_MAP } from './badgeConstants';
 
 // 섹터 메타 매핑 (한글명, 고유 테마 컬러, 아이콘)
@@ -70,8 +70,10 @@ export default function AssetFlexCard({
     onToggleMetric = null,
     onToggleHolding = null,
     onToggleSection = null,
-    onToggleCashFlowCategory = null
+    onToggleCashFlowCategory = null,
+    mySectorShares = null
 }) {
+    const [showCompare, setShowCompare] = useState(false);
     if (!snapshot) return null;
 
     const {
@@ -149,6 +151,73 @@ export default function AssetFlexCard({
     // 모든 섹터 항목을 정규화하여 고유 색상 및 한글화 보장
     const normalizedShares = (portfolio_shares || []).map(normalizeSector);
 
+    // 작성자 vs 내 포트폴리오 섹터 비중 비교 데이터 생성
+    const canCompare = !interactive && show_portfolio_shares && normalizedShares.length > 0 && mySectorShares && Object.keys(mySectorShares).length > 0;
+    const compareRows = canCompare && showCompare ? (() => {
+        const authorMap = {};
+        normalizedShares.forEach(s => {
+            const k = s.sector && SECTOR_META_MAP[s.sector] ? s.sector : Object.keys(SECTOR_META_MAP).find(mk => SECTOR_META_MAP[mk].label === s.label) || 'misc';
+            authorMap[k] = (authorMap[k] || 0) + Number(s.ratio || 0);
+        });
+        const keys = Array.from(new Set([...Object.keys(authorMap), ...Object.keys(mySectorShares)])).filter(k => k !== 'loan');
+        return keys
+            .map(k => {
+                const meta = SECTOR_META_MAP[k] || { label: k, color: '#6366F1' };
+                const authorPct = Number((authorMap[k] || 0).toFixed(1));
+                const myPct = Number((mySectorShares[k] || 0).toFixed(1));
+                const diff = Number((myPct - authorPct).toFixed(1));
+                return { key: k, label: meta.label, color: meta.color, authorPct, myPct, diff };
+            })
+            .filter(r => r.authorPct > 0 || r.myPct > 0)
+            .sort((a, b) => Math.max(b.authorPct, b.myPct) - Math.max(a.authorPct, a.myPct));
+    })() : [];
+
+    const renderComparePanel = () => {
+        if (!showCompare || compareRows.length === 0) return null;
+        return (
+            <div
+                onClick={(e) => e.stopPropagation()}
+                className="mt-2.5 p-3 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200/70 dark:border-indigo-800/60 space-y-2 animate-in fade-in duration-150"
+            >
+                <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-black text-slate-800 dark:text-slate-100">작성자 vs 내 포트폴리오 비중 비교</span>
+                    <div className="flex items-center gap-2.5 text-[10px] font-bold text-slate-400">
+                        <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-xs bg-slate-400" />작성자</span>
+                        <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-xs bg-indigo-500" />나</span>
+                    </div>
+                </div>
+                <div className="space-y-1.5">
+                    {compareRows.map(row => (
+                        <div key={row.key} className="grid grid-cols-12 items-center gap-2 text-[11px] tabular-nums">
+                            <div className="col-span-3 flex items-center gap-1.5 min-w-0">
+                                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: row.color }} />
+                                <span className="font-bold text-slate-700 dark:text-slate-200 truncate">{row.label}</span>
+                            </div>
+                            <div className="col-span-5 space-y-1">
+                                <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                    <div className="h-full rounded-full bg-slate-400 dark:bg-slate-500 transition-all" style={{ width: `${Math.min(100, row.authorPct)}%` }} />
+                                </div>
+                                <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                    <div className="h-full rounded-full bg-indigo-500 transition-all" style={{ width: `${Math.min(100, row.myPct)}%` }} />
+                                </div>
+                            </div>
+                            <div className="col-span-4 flex items-center justify-end gap-1.5 font-mono text-[10px]">
+                                <span className="text-slate-400">{row.authorPct}%</span>
+                                <span className="text-slate-300 dark:text-slate-600">/</span>
+                                <span className="font-black text-indigo-600 dark:text-indigo-400">{row.myPct}%</span>
+                                <span className={`font-bold w-11 text-right ${
+                                    row.diff > 0 ? 'text-emerald-600 dark:text-emerald-400' : row.diff < 0 ? 'text-rose-500' : 'text-slate-400'
+                                }`}>
+                                    {row.diff > 0 ? `+${row.diff}` : row.diff}%p
+                                </span>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        );
+    };
+
     // 기대 수익률 폴백
     const finalExpectedReturn = expected_return !== null && expected_return !== undefined 
         ? expected_return 
@@ -159,7 +228,8 @@ export default function AssetFlexCard({
     // =========================================================================
     if (compact) {
         return (
-            <div className="my-2.5 p-3 sm:p-4 rounded-2xl bg-gradient-to-r from-slate-50 via-indigo-50/30 to-blue-50/20 dark:from-slate-800/90 dark:via-indigo-950/20 dark:to-slate-850 border border-indigo-100/80 dark:border-indigo-900/40 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+            <div className="my-2.5 p-3 sm:p-4 rounded-2xl bg-gradient-to-r from-slate-50 via-indigo-50/30 to-blue-50/20 dark:from-slate-800/90 dark:via-indigo-950/20 dark:to-slate-900 border border-indigo-100/80 dark:border-indigo-900/40 shadow-xs">
+                <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                     {!shouldHideTier && (
                         <span 
@@ -243,8 +313,25 @@ export default function AssetFlexCard({
                                 </span>
                             ))}
                         </div>
+                        {canCompare && (
+                            <div className="flex justify-end pt-0.5">
+                                <button
+                                    type="button"
+                                    onClick={(e) => { e.stopPropagation(); setShowCompare(prev => !prev); }}
+                                    className={`text-[10px] font-bold px-2 py-0.5 rounded-md border transition-colors cursor-pointer ${
+                                        showCompare
+                                            ? 'bg-indigo-600 text-white border-indigo-600'
+                                            : 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50'
+                                    }`}
+                                >
+                                    {showCompare ? '비교 닫기' : '내 비중과 비교'}
+                                </button>
+                            </div>
+                        )}
                     </div>
                 )}
+                </div>
+                {renderComparePanel()}
             </div>
         );
     }
@@ -945,6 +1032,24 @@ export default function AssetFlexCard({
                             );
                         })}
                     </div>
+                </div>
+            )}
+
+            {/* 상세 모달용 내 포트폴리오와 비교 섹션 */}
+            {canCompare && (
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <button
+                        type="button"
+                        onClick={() => setShowCompare(prev => !prev)}
+                        className={`w-full py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                            showCompare
+                                ? 'bg-indigo-600 text-white border-indigo-600'
+                                : 'bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/50'
+                        }`}
+                    >
+                        {showCompare ? '내 포트폴리오 비교 닫기 ▲' : '내 포트폴리오 비중과 나란히 비교하기 ▼'}
+                    </button>
+                    {renderComparePanel()}
                 </div>
             )}
 

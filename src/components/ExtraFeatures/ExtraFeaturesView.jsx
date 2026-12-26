@@ -1,4 +1,4 @@
-import React, { useState, Suspense, lazy } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 
 const TaxSettlementPreview = lazy(() => import('./TaxSettlementPreview'));
 const ParkingGame = lazy(() => import('./ParkingGame'));
@@ -94,11 +94,18 @@ export default function ExtraFeaturesView({
     savingsRate = 0,
     onNavigateToVisualization = null,
     displayMode = 'won',
-    onUpdateAppDataField = null
+    onUpdateAppDataField = null,
+    initialFeatureId = null
 }) {
     // 현재 선택된 기능 (기본값: 'tax-preview' 연말정산 미리보기)
-    const [selectedFeatureId, setSelectedFeatureId] = useState('tax-preview');
+    const [selectedFeatureId, setSelectedFeatureId] = useState(initialFeatureId || 'tax-preview');
     const [voteList, setVoteList] = useState({});
+
+    useEffect(() => {
+        if (initialFeatureId && FEATURE_CATALOG.some(f => f.id === initialFeatureId)) {
+            setSelectedFeatureId(initialFeatureId);
+        }
+    }, [initialFeatureId]);
 
     const activeFeature = FEATURE_CATALOG.find(f => f.id === selectedFeatureId) || FEATURE_CATALOG[0];
 

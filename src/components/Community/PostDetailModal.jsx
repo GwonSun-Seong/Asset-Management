@@ -14,7 +14,8 @@ export default function PostDetailModal({
     onLikeToggled, 
     onEditPost,
     isAdmin = false,
-    supabase = null 
+    supabase = null,
+    mySectorShares = null
 }) {
     if (!isOpen || !postId) return null;
 
@@ -301,6 +302,7 @@ export default function PostDetailModal({
                                     compact={false} 
                                     authorProfile={post.author_profile}
                                     hideTier={post.hide_tier_badge}
+                                    mySectorShares={mySectorShares}
                                 />
                             )}
 
