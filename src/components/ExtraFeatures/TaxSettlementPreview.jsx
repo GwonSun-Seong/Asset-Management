@@ -1,5 +1,6 @@
 // TaxSettlementPreview.jsx - 2026년 기준 개정 세법 반영 연말정산 정밀 모의계산기
 import React, { useState, useMemo, useEffect, useRef } from 'react';
+import TaxProfileWizardModal from './TaxProfileWizardModal';
 import { 
     UnifiedCalculationModal,
     TaxDataTransferModal,
@@ -611,6 +612,88 @@ export default function TaxSettlementPreview({
     const [gymGeneral, setGymGeneral] = useState(0); // 헬스장·수영장 시설이용료 (100% 인정)
     const [gymPtLesson, setGymPtLesson] = useState(0); // PT·수영 강습료 등 복합결제 (50% 자동인정)
 
+    // 14. 내 상황 맞춤 필터 프로필 (주거·가구·기부·소비·연금 세부 항목별 조건부 표시)
+    const DEFAULT_TAX_PROFILE = {
+        housingType: 'jeonse', // 'jeonse' | 'rent' | 'mortgage' | 'none'
+        showHousingSavings: true,
+        householdType: 'single', // 'single' | 'couple' | 'family'
+        showPension: true,
+        showIsaTransfer: false,
+        showMarketTransit: false,
+        showCultureGym: false,
+        showHometownDonation: false,
+        showPoliticalDonation: false,
+        showNonReligiousDonation: false,
+        showReligiousDonation: false,
+        showInsurance: true,
+        showMedical: false,
+        showEducation: false,
+        showSpecialCare: false,
+        showSmeReduction: false,
+        showOtherDeductions: false,
+        showAllFields: false,
+        wizardCompleted: false
+    };
+
+    const inferTaxProfileFromData = (d) => {
+        if (!d || typeof d !== 'object') return DEFAULT_TAX_PROFILE;
+        if (d.taxProfile && typeof d.taxProfile === 'object') {
+            return { ...DEFAULT_TAX_PROFILE, ...d.taxProfile };
+        }
+        const n = (v) => Number(v) || 0;
+        let housingType = 'jeonse';
+        if (n(d.mortgageInterest) > 0) housingType = 'mortgage';
+        else if (n(d.rentExpenses) > 0 && n(d.housingLeaseRepay) === 0) housingType = 'rent';
+        else if (n(d.housingLeaseRepay) > 0 || n(d.housingSavings) > 0) housingType = 'jeonse';
+
+        let householdType = 'single';
+        if (n(d.numChildren) > 0 || n(d.dependents) > 2 || d.isSingleParent || n(d.child9PlusCount) > 0 || n(d.birthFirstCount) > 0) {
+            householdType = 'family';
+        } else if ((d.spouseType && d.spouseType !== 'none') || d.isNewlywed2024to2026 || n(d.dependents) === 2) {
+            householdType = 'couple';
+        }
+
+        return {
+            ...DEFAULT_TAX_PROFILE,
+            housingType,
+            showHousingSavings: n(d.housingSavings) > 0 || housingType === 'jeonse' || housingType === 'rent',
+            householdType,
+            showPension: n(d.pensionSavings) + n(d.irp) > 0 || true,
+            showIsaTransfer: n(d.isaPensionTransfer) > 0,
+            showMarketTransit: n(d.market) + n(d.transit) > 0,
+            showCultureGym: n(d.cultureCredit) + n(d.cultureDebit) + n(d.cultureCash) + n(d.cultureBooks) + n(d.gymGeneral) + n(d.gymPtLesson) > 0,
+            showHometownDonation: n(d.hometownUnder10) + n(d.hometown10to20) + n(d.hometownSpecialOver20) + n(d.hometownGeneralOver20) > 0,
+            showPoliticalDonation: n(d.politicalDonation) > 0,
+            showNonReligiousDonation: n(d.nonReligiousDonation) + n(d.specialDonation) + n(d.employeeStockDonation) > 0,
+            showReligiousDonation: n(d.religiousDonation) > 0,
+            showInsurance: n(d.insuranceExpenses) > 0 || true,
+            showMedical: n(d.medicalInfertility) + n(d.medicalPremature) + n(d.medicalSenior) + n(d.medicalGeneral) > 0,
+            showEducation: n(d.educationExpenses) > 0,
+            showSpecialCare: n(d.disabledCount) > 0 || n(d.seniorCount) > 0 || n(d.disabledInsuranceExpenses) > 0 || n(d.medicalInfertility) > 0 || n(d.medicalPremature) > 0,
+            showSmeReduction: Boolean(d.smeReductionType && d.smeReductionType !== 'none'),
+            showOtherDeductions: n(d.yellowUmbrella) + n(d.oldPersonalPension) + n(d.ventureInvestment) + n(d.youthFund) + n(d.nationalGrowthFund) + n(d.employeeStockContribution) + n(d.jobRetentionWageLoss) > 0
+        };
+    };
+
+    const [taxProfile, setTaxProfile] = useState(() => {
+        try {
+            const savedProfile = localStorage.getItem('asset_tax_profile_v1');
+            if (savedProfile) return { ...DEFAULT_TAX_PROFILE, ...JSON.parse(savedProfile) };
+            const rawTax = localStorage.getItem('asset_additional_tax_settlement');
+            if (rawTax) return inferTaxProfileFromData(JSON.parse(rawTax));
+        } catch {}
+        return DEFAULT_TAX_PROFILE;
+    });
+    const [isProfileWizardOpen, setIsProfileWizardOpen] = useState(false);
+
+    const updateTaxProfile = (patch) => {
+        setTaxProfile(prev => {
+            const next = { ...prev, ...patch };
+            try { localStorage.setItem('asset_tax_profile_v1', JSON.stringify(next)); } catch {}
+            return next;
+        });
+    };
+
     // 모달 상태
     const [isCalculationModalOpen, setIsCalculationModalOpen] = useState(false);
     const [calculationModalTab, setCalculationModalTab] = useState('card'); // 'card' | 'medical' | 'donation'
@@ -699,6 +782,9 @@ export default function TaxSettlementPreview({
         if (d.birthSecondCount !== undefined) setBirthSecondCount(Number(d.birthSecondCount));
         if (d.birthThirdPlusCount !== undefined) setBirthThirdPlusCount(Number(d.birthThirdPlusCount));
         if (d.isNewlywed2024to2026 !== undefined) setIsNewlywed2024to2026(Boolean(d.isNewlywed2024to2026));
+        const inferred = inferTaxProfileFromData(d);
+        setTaxProfile(inferred);
+        try { localStorage.setItem('asset_tax_profile_v1', JSON.stringify(inferred)); } catch {}
     };
 
     // 로컬 및 Supabase 로드
@@ -836,7 +922,8 @@ export default function TaxSettlementPreview({
         birthFirstCount,
         birthSecondCount,
         birthThirdPlusCount,
-        isNewlywed2024to2026
+        isNewlywed2024to2026,
+        taxProfile
     });
 
     // 데이터 불러오기 핸들러
@@ -1358,7 +1445,8 @@ export default function TaxSettlementPreview({
         yellowUmbrella, oldPersonalPension, ventureInvestment, youthFund, nationalGrowthFund,
         employeeStockContribution, jobRetentionWageLoss,
         smeReductionType, customSmeReduction, child9PlusCount, birthFirstCount, birthSecondCount, birthThirdPlusCount,
-        isNewlywed2024to2026
+        isNewlywed2024to2026,
+        taxProfile
     ]);
 
     // =========================================================================
@@ -1490,6 +1578,93 @@ export default function TaxSettlementPreview({
         }
         setEditingScenarioIdx(null);
         setScenarioNameInput('');
+    };
+
+    // 내 상황 맞춤 필터 가시성 플래그 (세부 항목별 정밀 제어)
+    const showAll = Boolean(taxProfile.showAllFields);
+    const showHousingSavings = showAll || (Boolean(taxProfile.showHousingSavings) && (taxProfile.housingType === 'jeonse' || taxProfile.housingType === 'rent'));
+    const showJeonse = showAll || taxProfile.housingType === 'jeonse';
+    const showRent = showAll || taxProfile.housingType === 'rent';
+    const showMortgage = showAll || taxProfile.housingType === 'mortgage';
+    const showHousingCard = showHousingSavings || showJeonse || showMortgage;
+    const showFamilyDetail = showAll || taxProfile.householdType !== 'single' || Boolean(taxProfile.showSpecialCare);
+    const showPension = showAll || Boolean(taxProfile.showPension);
+    const showIsaTransfer = showAll || Boolean(taxProfile.showIsaTransfer);
+    const showPensionCard = showPension || showIsaTransfer || showRent;
+    const showMarketTransit = showAll || Boolean(taxProfile.showMarketTransit);
+    const showCultureGym = showAll || Boolean(taxProfile.showCultureGym);
+    const showSme = showAll || Boolean(taxProfile.showSmeReduction) || (smeReductionType && smeReductionType !== 'none');
+    const showMedical = showAll || Boolean(taxProfile.showMedical);
+    const showInsurance = showAll || Boolean(taxProfile.showInsurance);
+    const showEducation = showAll || Boolean(taxProfile.showEducation);
+    const showSpecialCare = showAll || Boolean(taxProfile.showSpecialCare);
+    const showHometownDon = showAll || Boolean(taxProfile.showHometownDonation);
+    const showPoliticalDon = showAll || Boolean(taxProfile.showPoliticalDonation);
+    const showNonRelDon = showAll || Boolean(taxProfile.showNonReligiousDonation);
+    const showRelDon = showAll || Boolean(taxProfile.showReligiousDonation);
+    const showDonations = showHometownDon || showPoliticalDon || showNonRelDon || showRelDon;
+    const showSpecialCreditCard = showMedical || showInsurance || showSpecialCare || showEducation || showDonations;
+    const showOther = showAll || Boolean(taxProfile.showOtherDeductions) || taxCalculation.otherIncomeDeductions > 0;
+
+    // 숨겨진 입력칸 중 0이 아닌 값이 남아있는지 감지 (오계산 방지 안전장치)
+    const hiddenNonZeroSummary = useMemo(() => {
+        const items = [];
+        const add = (label, val) => { if (Number(val) > 0) items.push({ label, val: Number(val) }); };
+        if (!showHousingSavings) add('주택청약', housingSavings);
+        if (!showJeonse) add('전세대출', housingLeaseRepay);
+        if (!showRent) add('월세', rentExpenses);
+        if (!showMortgage) add('주담대이자', mortgageInterest);
+        if (!showIsaTransfer) add('ISA전환', isaPensionTransfer);
+        if (!showMarketTransit) add('시장·교통', (Number(market) || 0) + (Number(transit) || 0));
+        if (!showCultureGym) add('도서·체육', (Number(cultureBooks) || 0) + (Number(gymGeneral) || 0) + (Number(gymPtLesson) || 0));
+        if (!showMedical) {
+            add('의료비', (Number(medicalSenior) || 0) + (Number(medicalGeneral) || 0) + (Number(medicalInfertility) || 0) + (Number(medicalPremature) || 0));
+        } else if (!showAll && taxProfile.householdType === 'single') {
+            add('부양가족 의료비', medicalGeneral);
+        }
+        if (!showInsurance) add('보장성보험', insuranceExpenses);
+        if (!showSpecialCare) add('장애인보험', disabledInsuranceExpenses);
+        if (!showEducation) add('교육비', educationExpenses);
+        if (!showHometownDon) add('고향사랑기부', (Number(hometownUnder10) || 0) + (Number(hometown10to20) || 0) + (Number(hometownSpecialOver20) || 0) + (Number(hometownGeneralOver20) || 0));
+        if (!showPoliticalDon) add('정치자금기부', politicalDonation);
+        if (!showNonRelDon) add('일반기부', (Number(nonReligiousDonation) || 0) + (Number(specialDonation) || 0) + (Number(employeeStockDonation) || 0));
+        if (!showRelDon) add('종교기부', religiousDonation);
+        return items;
+    }, [
+        showAll, showHousingSavings, showJeonse, showRent, showMortgage, showIsaTransfer, showMarketTransit, showCultureGym,
+        showMedical, showInsurance, showSpecialCare, showEducation, showHometownDon, showPoliticalDon, showNonRelDon, showRelDon,
+        taxProfile.householdType, housingSavings, housingLeaseRepay, rentExpenses, mortgageInterest, isaPensionTransfer,
+        market, transit, cultureBooks, gymGeneral, gymPtLesson,
+        medicalSenior, medicalGeneral, medicalInfertility, medicalPremature, insuranceExpenses, disabledInsuranceExpenses, educationExpenses,
+        politicalDonation, hometownUnder10, hometown10to20, hometownSpecialOver20, hometownGeneralOver20,
+        specialDonation, employeeStockDonation, nonReligiousDonation, religiousDonation
+    ]);
+
+    const clearHiddenNonZeroFields = () => {
+        if (!showHousingSavings) setHousingSavings(0);
+        if (!showJeonse) setHousingLeaseRepay(0);
+        if (!showRent) setRentExpenses(0);
+        if (!showMortgage) { setMortgageInterest(0); setMortgageType('none'); }
+        if (!showIsaTransfer) setIsaPensionTransfer(0);
+        if (!showMarketTransit) { setMarket(0); setTransit(0); }
+        if (!showCultureGym) { setCultureBooks(0); setGymGeneral(0); setGymPtLesson(0); setCultureCredit(0); setCultureDebit(0); setCultureCash(0); }
+        if (!showMedical) {
+            setMedicalSenior(0); setMedicalGeneral(0); setMedicalInfertility(0); setMedicalPremature(0);
+        } else if (!showAll && taxProfile.householdType === 'single') {
+            setMedicalGeneral(0);
+        }
+        if (!showInsurance) setInsuranceExpenses(0);
+        if (!showSpecialCare) setDisabledInsuranceExpenses(0);
+        if (!showEducation) setEducationExpenses(0);
+        if (!showHometownDon) { setHometownUnder10(0); setHometown10to20(0); setHometownSpecialOver20(0); setHometownGeneralOver20(0); }
+        if (!showPoliticalDon) setPoliticalDonation(0);
+        if (!showNonRelDon) { setNonReligiousDonation(0); setSpecialDonation(0); setEmployeeStockDonation(0); }
+        if (!showRelDon) setReligiousDonation(0);
+        if (addToast) addToast('숨겨진 항목의 기존 입력값을 0원으로 정리했습니다.', 'info');
+    };
+
+    const _unusedProfileGuard = true;
+    const _resetScenarioHelperEnd = () => {
     };
 
     return (
@@ -1969,10 +2144,73 @@ export default function TaxSettlementPreview({
                 </div>
             </div>
 
-            {/* 메인 소득·공제 입력 대시보드 - 상단 1행 (총급여/신용카드/주택자금) & 하단 2행 (인적공제/특별세액/연금·그밖) */}
-<div className="space-y-5">
-    {/* 1행: 총급여(1열) / 신용카드(2열) / 주택자금(3열) -> 총급여 패널 높이에 맞춰 신용카드·주택자금 균등 정렬 */}
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
+            {/* 내 조건 맞춤 요약 바 + 15초 진단 퀴즈 트리거 */}
+            <div className="px-4 py-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-2xs flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                    <span className="text-[11px] font-black text-slate-800 dark:text-slate-100 mr-1">적용 조건</span>
+                    {showAll ? (
+                        <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-900 dark:bg-white text-white dark:text-slate-900">
+                            전체 항목 표시 중
+                        </span>
+                    ) : (
+                        <>
+                            <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300">
+                                {taxProfile.housingType === 'jeonse' ? '무주택·전세' : taxProfile.housingType === 'rent' ? '무주택·월세' : taxProfile.housingType === 'mortgage' ? '자가·주담대' : '주거공제 없음'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300">
+                                {taxProfile.householdType === 'single' ? '1인 가구 (기본공제 150만)' : taxProfile.householdType === 'couple' ? '부부' : '자녀·부양가족'}
+                            </span>
+                            {taxProfile.showHometownDonation && <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">고향사랑기부</span>}
+                            {taxProfile.showPoliticalDonation && <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">정치자금기부</span>}
+                            {taxProfile.showNonReligiousDonation && <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">일반기부</span>}
+                            {taxProfile.showReligiousDonation && <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">종교기부</span>}
+                            {taxProfile.showMedical && <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">의료비</span>}
+                            {taxProfile.showEducation && <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">교육비</span>}
+                            {taxProfile.showSpecialCare && <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">장애인·중증·경로</span>}
+                            {taxProfile.showSmeReduction && <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">중소기업감면</span>}
+                            {taxProfile.showIsaTransfer && <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">ISA전환</span>}
+                        </>
+                    )}
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                    {hiddenNonZeroSummary.length > 0 && (
+                        <button
+                            type="button"
+                            onClick={clearHiddenNonZeroFields}
+                            title={`숨겨진 항목에 값이 남아 계산에 반영 중입니다: ${hiddenNonZeroSummary.map(i => `${i.label} ${i.val}만`).join(', ')}`}
+                            className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 transition-colors cursor-pointer"
+                        >
+                            숨김 항목 값({hiddenNonZeroSummary.map(i => i.label).join('·')}) 초기화
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => setIsProfileWizardOpen(true)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                            !taxProfile.wizardCompleted
+                                ? 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs'
+                                : 'bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-600 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800'
+                        }`}
+                    >
+                        {taxProfile.wizardCompleted ? '내 조건 다시 선택' : '15초 맞춤 항목 진단 →'}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => updateTaxProfile({ showAllFields: !taxProfile.showAllFields })}
+                        className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                            taxProfile.showAllFields
+                                ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white'
+                                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300'
+                        }`}
+                    >
+                        {taxProfile.showAllFields ? '맞춤 화면으로' : '전체 항목 보기'}
+                    </button>
+                </div>
+            </div>
+
+            {/* 메인 소득·공제 입력 대시보드 (동적 1그리드: 필요한 카드만 빈 구멍 없이 자동 배치) */}
+<div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
 {/* 카드 1: 근로소득 및 급여 세액감면 */}
                     <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-750 shadow-xs h-full flex flex-col justify-between">
                         <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800 min-h-[46px]">
@@ -2122,6 +2360,7 @@ export default function TaxSettlementPreview({
                             </div>
 
                             {/* 중소기업 취업자 소득세 감면 */}
+                            {showSme && (
                             <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1">
                                 <div className="flex justify-between items-center text-xs">
                                     <span
@@ -2160,6 +2399,7 @@ export default function TaxSettlementPreview({
                                     </div>
                                 )}
                             </div>
+                            )}
                         </div>
                     </div>
 {/* 카드 3: 신용카드 등 소득공제 */}
@@ -2263,6 +2503,7 @@ export default function TaxSettlementPreview({
                             </div>
 
                             {/* 4) 전통시장 & 대중교통 */}
+                            {showMarketTransit && (
                             <div className="grid grid-cols-2 gap-2">
                                 <div>
                                     <div className="flex justify-between items-center mb-0.5">
@@ -2309,8 +2550,10 @@ export default function TaxSettlementPreview({
                                     </div>
                                 </div>
                             </div>
+                            )}
 
                             {/* 5) 도서·공연·영화 & 체육시설 */}
+                            {showCultureGym && (
                             <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-750 space-y-1.5">
                                 <div className="flex items-center justify-between">
                                     <span
@@ -2371,6 +2614,7 @@ export default function TaxSettlementPreview({
                                     💡 PT·강습비 등 복합결제는 50%만 인정되어 자동 산입됩니다.
                                 </p>
                             </div>
+                            )}
                         </div>
 
                         <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center text-xs">
@@ -2381,7 +2625,8 @@ export default function TaxSettlementPreview({
                         </div>
                     </div>
 {/* 카드 5: 주택자금 소득공제 (청약·전세·주담대) */}
-                    <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-750 shadow-xs h-full flex flex-col justify-between">
+                    {showHousingCard && (
+                    <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs h-full flex flex-col justify-between">
                         <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800 min-h-[46px]">
                             <div className="flex items-center gap-2">
                                 <span className="text-lg">🏠</span>
@@ -2395,8 +2640,16 @@ export default function TaxSettlementPreview({
                             </span>
                         </div>
 
-                        <div className="flex-1 flex flex-col justify-between py-2 gap-3 text-xs">
+                        <div className="flex-1 flex flex-col justify-start py-2 gap-3 text-xs">
+                            {!showHousingSavings && !showJeonse && !showMortgage ? (
+                                <div className="flex-1 flex flex-col items-center justify-center text-center py-8 px-4 rounded-xl bg-slate-50/70 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700">
+                                    <p className="text-xs font-bold text-slate-500 dark:text-slate-400">해당되는 주택자금 소득공제가 없습니다.</p>
+                                    <p className="text-[11px] text-slate-400 mt-1">상단 필터에서 주거 형태(전세·월세·주담대)를 변경하면 관련 항목이 표시됩니다.</p>
+                                </div>
+                            ) : (
+                                <>
                             {/* 1) 주택청약종합저축 납입액 */}
+                            {showHousingSavings && (
                             <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-750 space-y-1">
                                 <div className="flex justify-between items-center">
                                     <label className="text-[11px] font-bold text-slate-800 dark:text-slate-200">주택청약종합저축 납입액</label>
@@ -2417,8 +2670,10 @@ export default function TaxSettlementPreview({
                                     총급여 7,000만원 이하 무주택 세대주 근로자 대상 (최대 120만원 소득공제)
                                 </p>
                             </div>
+                            )}
 
                             {/* 2) 주택임차차입금(전세대출) 원리금 상환액 */}
+                            {showJeonse && (
                             <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-750 space-y-1">
                                 <div className="flex justify-between items-center">
                                     <label className="text-[11px] font-bold text-slate-800 dark:text-slate-200">전세대출(주택임차) 원리금 상환액</label>
@@ -2439,8 +2694,10 @@ export default function TaxSettlementPreview({
                                     무주택 세대주/세대원, 국민주택규모(85㎡이하) 또는 주거용 오피스텔 (청약 합산 연 400만 한도)
                                 </p>
                             </div>
+                            )}
 
                             {/* 3) 장기주택저당차입금(주담대) 이자상환액 및 상환유형 */}
+                            {showMortgage && (
                             <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-750 space-y-1.5">
                                 <div className="flex justify-between items-center">
                                     <label className="text-[11px] font-bold text-slate-800 dark:text-slate-200">장기주택저당차입금(주담대) 이자상환액</label>
@@ -2475,6 +2732,9 @@ export default function TaxSettlementPreview({
                                     </select>
                                 </div>
                             </div>
+                            )}
+                                </>
+                            )}
                         </div>
 
                         <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center text-xs">
@@ -2484,12 +2744,11 @@ export default function TaxSettlementPreview({
                             </span>
                         </div>
                     </div>
-    </div>
+                    )}
 
-    {/* 2행: 인적공제(1열) / 특별세액공제(2열) / 연금계좌 & 그 밖의 소득공제(3열) -> 3열(연금계좌+그밖) 높이에 맞춰 1·2열 균등 정렬 */}
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
-{/* 카드 2: 인적공제 및 가족공제 */}
-                    <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-750 shadow-xs">
+{/* 카드 2: 인적공제 및 가족공제 (1인 가구는 상단 요약칩으로 대체하고 카드 자체 숨김) */}
+                    {showFamilyDetail && (
+                    <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
                         <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800 min-h-[46px]">
                             <div className="flex items-center gap-2">
                                 <span className="text-lg">👨‍👩‍👧‍👦</span>
@@ -2504,6 +2763,22 @@ export default function TaxSettlementPreview({
                         </div>
 
                         <div className="pt-2.5 space-y-2 text-xs">
+                            {!showFamilyDetail ? (
+                                <div className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/70 flex items-center justify-between gap-2">
+                                    <div>
+                                        <div className="font-bold text-slate-800 dark:text-slate-100">1인 가구 (본인 단독)</div>
+                                        <div className="text-[11px] text-slate-400 mt-0.5">본인 기본공제 150만원이 자동 적용됩니다.</div>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => updateTaxProfile({ householdType: 'family' })}
+                                        className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors cursor-pointer shrink-0"
+                                    >
+                                        가족공제 입력
+                                    </button>
+                                </div>
+                            ) : (
+                                <>
                             {/* 전체 부양가족 수 (기본공제 대상 인원) */}
                             <div>
                                 <div className="flex justify-between items-center mb-0.5 text-xs">
@@ -2883,10 +3158,14 @@ export default function TaxSettlementPreview({
                             </div>
                             </div>
                             )}
+                                </>
+                            )}
                         </div>
                     </div>
+                    )}
 {/* 카드 4: 특별세액공제 (의료·보험·교육·기부) */}
-                    <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-750 shadow-xs h-full flex flex-col justify-between">
+                    {showSpecialCreditCard && (
+                    <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs h-full flex flex-col justify-between">
                         <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800 min-h-[46px]">
                             <div className="flex items-center gap-2">
                                 <span className="text-lg">🩺</span>
@@ -2900,8 +3179,9 @@ export default function TaxSettlementPreview({
                             </span>
                         </div>
 
-                        <div className="flex-1 flex flex-col justify-between py-2 gap-2.5 text-xs">
+                        <div className="flex-1 flex flex-col justify-start py-2 gap-2.5 text-xs">
                             {/* 1) 의료비 세액공제 */}
+                            {showMedical && (
                             <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-750 space-y-1.5">
                                 <div className="flex items-center justify-between">
                                     <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
@@ -2924,7 +3204,7 @@ export default function TaxSettlementPreview({
                                                 className="text-[10px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1 cursor-help"
                                                 title="본인, 만 65세 이상, 장애인, 건강보험 산정특례자 의료비: 한도 없이 전액 대상, 15% 공제"
                                             >
-                                                본인·65세·장애인·중증환자 의료비 <span className="text-slate-400 text-[9px]">ⓘ</span>
+                                                {showSpecialCare ? '본인·65세·장애인·중증환자 의료비' : '본인 의료비'} <span className="text-slate-400 text-[9px]">ⓘ</span>
                                             </label>
                                             <span className="text-[9px] text-emerald-600 dark:text-emerald-400 font-semibold font-mono">한도 없음 (15%)</span>
                                         </div>
@@ -2941,6 +3221,7 @@ export default function TaxSettlementPreview({
                                         </div>
                                     </div>
 
+                                    {(showAll || taxProfile.householdType !== 'single') && (
                                     <div>
                                         <div className="flex justify-between items-center mb-0.5">
                                             <label
@@ -2963,15 +3244,19 @@ export default function TaxSettlementPreview({
                                             <span className="text-[11px] text-slate-400 flex-shrink-0">만원</span>
                                         </div>
                                     </div>
+                                    )}
                                 </div>
                             </div>
+                            )}
 
                             {/* 2) 보장성보험료 세액공제 */}
+                            {(showInsurance || showSpecialCare) && (
                             <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-750 space-y-1.5">
                                 <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 block">
                                     🛡️ 보장성보험료 세액공제
                                 </span>
                                 <div className="space-y-1.5">
+                                    {showInsurance && (
                                     <div>
                                         <div className="flex justify-between items-center mb-0.5">
                                             <label className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">일반 보장성보험료 납입액</label>
@@ -2989,7 +3274,9 @@ export default function TaxSettlementPreview({
                                             <span className="text-[11px] text-slate-400 flex-shrink-0">만원</span>
                                         </div>
                                     </div>
+                                    )}
 
+                                    {showSpecialCare && (
                                     <div>
                                         <div className="flex justify-between items-center mb-0.5">
                                             <label className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">장애인전용 보장성보험료 납입액</label>
@@ -3007,10 +3294,13 @@ export default function TaxSettlementPreview({
                                             <span className="text-[11px] text-slate-400 flex-shrink-0">만원</span>
                                         </div>
                                     </div>
+                                    )}
                                 </div>
                             </div>
+                            )}
 
                             {/* 3) 교육비 세액공제 */}
+                            {showEducation && (
                             <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-750 space-y-1">
                                 <div className="flex justify-between items-center">
                                     <label className="text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
@@ -3033,8 +3323,10 @@ export default function TaxSettlementPreview({
                                     본인 전액, 취학전·초중고 1인당 연 300만원, 대학생 1인당 연 900만원 한도
                                 </p>
                             </div>
+                            )}
 
                             {/* 4) 기부금 세액공제 */}
+                            {showDonations && (
                             <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-750 space-y-1.5">
                                 <div className="flex items-center justify-between">
                                     <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
@@ -3051,6 +3343,7 @@ export default function TaxSettlementPreview({
                                     </button>
                                 </div>
                                 <div className="space-y-1.5">
+                                    {showHometownDon && (
                                     <div>
                                         <div className="flex justify-between items-center mb-0.5">
                                             <label className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">고향사랑 기부금 (10만원 이하분)</label>
@@ -3063,12 +3356,14 @@ export default function TaxSettlementPreview({
                                                 value={hometownUnder10}
                                                 onChange={(e) => setHometownUnder10(Number(e.target.value))}
                                                 placeholder="0"
-                                                className="w-full px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-750 bg-white dark:bg-slate-850 font-mono text-xs"
+                                                className="w-full px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs"
                                             />
                                             <span className="text-[11px] text-slate-400 flex-shrink-0">만원</span>
                                         </div>
                                     </div>
+                                    )}
 
+                                    {showPoliticalDon && (
                                     <div>
                                         <div className="flex justify-between items-center mb-0.5">
                                             <label className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">정치자금 기부금</label>
@@ -3081,12 +3376,14 @@ export default function TaxSettlementPreview({
                                                 value={politicalDonation}
                                                 onChange={(e) => setPoliticalDonation(Number(e.target.value))}
                                                 placeholder="0"
-                                                className="w-full px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-750 bg-white dark:bg-slate-850 font-mono text-xs"
+                                                className="w-full px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs"
                                             />
                                             <span className="text-[11px] text-slate-400 flex-shrink-0">만원</span>
                                         </div>
                                     </div>
+                                    )}
 
+                                    {showNonRelDon && (
                                     <div>
                                         <div className="flex justify-between items-center mb-0.5">
                                             <label className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">종교단체 외 일반기부금 (법정·공익)</label>
@@ -3099,12 +3396,14 @@ export default function TaxSettlementPreview({
                                                 value={nonReligiousDonation}
                                                 onChange={(e) => setNonReligiousDonation(Number(e.target.value))}
                                                 placeholder="0"
-                                                className="w-full px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-750 bg-white dark:bg-slate-850 font-mono text-xs"
+                                                className="w-full px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs"
                                             />
                                             <span className="text-[11px] text-slate-400 flex-shrink-0">만원</span>
                                         </div>
                                     </div>
+                                    )}
 
+                                    {showRelDon && (
                                     <div>
                                         <div className="flex justify-between items-center mb-0.5">
                                             <label className="text-[10px] font-semibold text-slate-600 dark:text-slate-300">종교단체 기부금</label>
@@ -3117,13 +3416,15 @@ export default function TaxSettlementPreview({
                                                 value={religiousDonation}
                                                 onChange={(e) => setReligiousDonation(Number(e.target.value))}
                                                 placeholder="0"
-                                                className="w-full px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-750 bg-white dark:bg-slate-850 font-mono text-xs"
+                                                className="w-full px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs"
                                             />
                                             <span className="text-[11px] text-slate-400 flex-shrink-0">만원</span>
                                         </div>
                                     </div>
+                                    )}
                                 </div>
                             </div>
+                            )}
 
                             {/* 5) 표준세액공제 (13만원) 진단 안내 */}
                             <div className="p-2.5 rounded-xl bg-indigo-50/50 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/40 text-[10px] flex items-start gap-1.5">
@@ -3148,16 +3449,16 @@ export default function TaxSettlementPreview({
                             </span>
                         </div>
                     </div>
-        {/* 3열: 연금계좌 & 월세액 + 그 밖의 소득공제 */}
-        <div className="flex flex-col gap-5">
+                    )}
 {/* 카드 6: 연금계좌 & 월세액 세액공제 */}
-                        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-750 shadow-xs">
+                        {showPensionCard && (
+                        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
                             <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800 min-h-[46px]">
                                 <div className="flex items-center gap-2">
                                     <span className="text-lg">🏦</span>
                                     <div>
-                                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">연금계좌 &amp; 월세액 세액공제</h3>
-                                        <p className="text-[10px] text-slate-400">연금저축·IRP·ISA전환·월세액</p>
+                                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">{showRent ? '연금계좌 & 월세액 세액공제' : '연금계좌 세액공제'}</h3>
+                                        <p className="text-[10px] text-slate-400">{showRent ? '연금저축·IRP·ISA전환·월세액' : '연금저축·IRP·ISA전환'}</p>
                                     </div>
                                 </div>
                                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/50">
@@ -3167,6 +3468,8 @@ export default function TaxSettlementPreview({
 
                             <div className="flex-1 flex flex-col justify-between py-2 gap-2.5 text-xs">
                                 {/* 연금저축 납입액 */}
+                                {showPension && (
+                                <>
                                 <div>
                                     <div className="flex justify-between items-center mb-0.5">
                                         <label className="text-[10px] font-semibold text-slate-700 dark:text-slate-300">연금저축 납입액</label>
@@ -3203,8 +3506,11 @@ export default function TaxSettlementPreview({
                                         <span className="text-[11px] text-slate-400 flex-shrink-0">만원</span>
                                     </div>
                                 </div>
+                                </>
+                                )}
 
                                 {/* ISA 만기 연금계좌 전환 추가 세액공제 */}
+                                {showIsaTransfer && (
                                 <div className="p-2.5 rounded-xl bg-indigo-50/60 dark:bg-indigo-950/40 border border-indigo-200/60 dark:border-indigo-800/50 space-y-1">
                                     <div className="flex justify-between items-center">
                                         <label className="text-[10px] font-bold text-indigo-950 dark:text-indigo-200 flex items-center gap-1">
@@ -3231,8 +3537,10 @@ export default function TaxSettlementPreview({
                                         조특법 제86조의4: ISA 만기 후 전환 시, <span className="font-bold text-indigo-600 dark:text-indigo-400">전환액의 10%(최대 300만원 한도)</span> 추가 세액공제 (합산 최대 1,200만)
                                     </p>
                                 </div>
+                                )}
 
                                 {/* 월세액 세액공제 */}
+                                {showRent && (
                                 <div>
                                     <div className="flex justify-between items-center mb-0.5">
                                         <label className="text-[10px] font-semibold text-slate-700 dark:text-slate-300">월세액 (총급여 8,000만 이하 / 무주택)</label>
@@ -3253,16 +3561,19 @@ export default function TaxSettlementPreview({
                                         85㎡ 또는 시가 4억 이하 / 부부 월세주소 합산 1천만 한도
                                     </p>
                                 </div>
+                                )}
                             </div>
 
                             <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center text-xs">
-                                <span className="font-bold text-slate-700 dark:text-slate-300">연금·월세 세액공제 합계:</span>
+                                <span className="font-bold text-slate-700 dark:text-slate-300">{showRent ? '연금·월세 세액공제 합계:' : '연금계좌 세액공제 합계:'}</span>
                                 <span className="font-mono font-black text-emerald-600 dark:text-emerald-400">
                                     {formatKRW(taxCalculation.totalPensionCredit + taxCalculation.rentCredit)}
                                 </span>
                             </div>
                         </div>
+                        )}
 {/* 카드 7: 그 밖의 소득공제 (노란우산·투자조합·청년/국민성장펀드) */}
+                        {showOther && (
                         <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-750 shadow-xs">
                             <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-slate-800 min-h-[46px]">
                                 <div className="flex items-center gap-2">
@@ -3397,9 +3708,25 @@ export default function TaxSettlementPreview({
                                 </span>
                             </div>
                         </div>
-        </div>
-    </div>
+                        )}
 </div>
+
+            {/* 내 조건 맞춤 진단 3스텝 퀴즈 모달 */}
+            <TaxProfileWizardModal
+                isOpen={isProfileWizardOpen}
+                onClose={() => setIsProfileWizardOpen(false)}
+                initialProfile={taxProfile}
+                onComplete={(nextProfile) => {
+                    updateTaxProfile(nextProfile);
+                    if (nextProfile.householdType === 'single') {
+                        setDependents(1);
+                        setSpouseType('none');
+                    } else if (nextProfile.householdType === 'couple' && dependents < 2) {
+                        setDependents(2);
+                    }
+                    if (addToast) addToast('맞춤 진단 결과가 적용되었습니다. 상단 [설정 저장]을 누르면 클라우드에도 반영됩니다.', 'success');
+                }}
+            />
 
             {/* 2026 산출과정 통합 모달 (카드·의료비·기부금 탭 일원화) */}
             <UnifiedCalculationModal
