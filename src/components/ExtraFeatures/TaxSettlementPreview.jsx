@@ -740,6 +740,9 @@ export default function TaxSettlementPreview({
                         if (parsed && typeof parsed === 'object') {
                             if (parsed.current) {
                                 applySavedState(parsed.current);
+                                try {
+                                    localStorage.setItem('asset_additional_tax_settlement', JSON.stringify(parsed.current));
+                                } catch (e) {}
                                 if (Array.isArray(parsed.scenarios)) {
                                     const sc = [parsed.scenarios[0] || null, parsed.scenarios[1] || null, parsed.scenarios[2] || null];
                                     setTaxScenarios(sc);
@@ -752,6 +755,9 @@ export default function TaxSettlementPreview({
                                 }
                             } else {
                                 applySavedState(parsed);
+                                try {
+                                    localStorage.setItem('asset_additional_tax_settlement', JSON.stringify(parsed));
+                                } catch (e) {}
                             }
                         }
                         if (data.updated_at) {

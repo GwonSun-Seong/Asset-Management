@@ -14743,6 +14743,8 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                                 calculation={calculation}
                                 assetHistory={assetHistory}
                                 addToast={addToast}
+                                supabase={supabase}
+                                verifiedEmail={verifiedEmail}
                             />
                         </React.Suspense>
                     )}

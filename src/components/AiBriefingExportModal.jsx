@@ -28,7 +28,9 @@ export default function AiBriefingExportModal({
     appData,
     calculation,
     assetHistory = [],
-    addToast
+    addToast,
+    supabase = null,
+    verifiedEmail = null
 }) {
     const [sections, setSections] = useState({
         summary: true,
@@ -68,14 +70,42 @@ export default function AiBriefingExportModal({
         }
     }, [sections.memos, memoList]);
 
-    const taxSavedData = useMemo(() => {
+    const [taxSavedData, setTaxSavedData] = useState(null);
+
+    // 로컬 우선 로드 + Supabase 클라우드 최신 연말정산 값 실시간 동기화
+    useEffect(() => {
+        if (!isOpen) return;
         try {
             const raw = localStorage.getItem('asset_additional_tax_settlement');
-            return raw ? JSON.parse(raw) : null;
+            setTaxSavedData(raw ? JSON.parse(raw) : null);
         } catch {
-            return null;
+            setTaxSavedData(null);
         }
-    }, [isOpen]);
+
+        if (!supabase || !verifiedEmail) return;
+        let cancelled = false;
+        (async () => {
+            try {
+                const { data, error } = await supabase
+                    .from('user_additional_data')
+                    .select('data')
+                    .eq('email', verifiedEmail)
+                    .eq('feature_type', 'tax_settlement')
+                    .maybeSingle();
+                if (!cancelled && !error && data && data.data) {
+                    const parsed = typeof data.data === 'string' ? JSON.parse(data.data) : data.data;
+                    const latest = parsed && typeof parsed === 'object' ? (parsed.current || parsed) : null;
+                    if (latest) {
+                        setTaxSavedData(latest);
+                        try {
+                            localStorage.setItem('asset_additional_tax_settlement', JSON.stringify(latest));
+                        } catch {}
+                    }
+                }
+            } catch {}
+        })();
+        return () => { cancelled = true; };
+    }, [isOpen, supabase, verifiedEmail]);
 
     const markdownText = useMemo(() => {
         if (!isOpen || !appData) return '';
@@ -345,18 +375,62 @@ export default function AiBriefingExportModal({
             }
         }
 
-        // 7. 2026 연말정산 미리보기 저장값
+        // 7. 2026 연말정산 미리보기 저장값 (TaxSettlementPreview 실제 페이로드 필드 100% 매칭)
         if (sections.tax && taxSavedData) {
             lines.push('## 7. 2026 연말정산 미리보기 (저장값)');
             const td = taxSavedData;
-            const summaryBits = [];
-            if (td.totalSalary) summaryBits.push(`총급여 ${anonymize ? '비공개' : `${Number(td.totalSalary).toLocaleString()}만`}`);
-            if (td.creditCard) summaryBits.push(`신용카드 ${anonymize ? '-' : `${Number(td.creditCard).toLocaleString()}만`}`);
-            if (td.debitCard) summaryBits.push(`체크/현금 ${anonymize ? '-' : `${Number(td.debitCard).toLocaleString()}만`}`);
-            if (td.pensionSavings || td.irp) summaryBits.push(`연금/IRP ${anonymize ? '-' : `${((Number(td.pensionSavings) || 0) + (Number(td.irp) || 0)).toLocaleString()}만`}`);
-            if (td.housingSavings) summaryBits.push(`주택청약 ${anonymize ? '-' : `${Number(td.housingSavings).toLocaleString()}만`}`);
-            if (summaryBits.length > 0) lines.push(`- 입력 항목: ${summaryBits.join(' | ')}`);
-            else lines.push('- 저장된 연말정산 항목 요약 있음 (세부 수치 미입력)');
+            const n = (v) => Number(v) || 0;
+            const fmtTax = (v) => anonymize ? '비공개' : `${Math.round(n(v) * 10) / 10}만`;
+
+            // 7-1. 기본 급여 · 인적 · 감면
+            const salaryVal = n(td.salaryManwon ?? td.totalSalary);
+            const basicBits = [];
+            if (salaryVal > 0) basicBits.push(`총급여 ${fmtTax(salaryVal)}`);
+            if (n(td.dependents) > 0) basicBits.push(`부양가족(본인포함) ${n(td.dependents)}명`);
+            if (n(td.numChildren) > 0) basicBits.push(`자녀 ${n(td.numChildren)}명`);
+            if (td.withholdingRatio) basicBits.push(`원천징수 ${td.withholdingRatio}%`);
+            if (n(td.customPrepaidTax) > 0) basicBits.push(`기납부세액(직접입력) ${fmtTax(td.customPrepaidTax)}`);
+            if (td.smeReductionType && td.smeReductionType !== 'none') basicBits.push(`중소기업 감면(${td.smeReductionType})`);
+            if (basicBits.length > 0) lines.push(`- 기본: ${basicBits.join(' | ')}`);
+
+            // 7-2. 소비 · 카드 소득공제
+            const cardBits = [];
+            if (n(td.creditCard) > 0) cardBits.push(`신용카드 ${fmtTax(td.creditCard)}`);
+            if (n(td.debitCard) > 0) cardBits.push(`체크카드 ${fmtTax(td.debitCard)}`);
+            if (n(td.cashReceipt) > 0) cardBits.push(`현금영수증 ${fmtTax(td.cashReceipt)}`);
+            const cultureSum = n(td.cultureCredit) + n(td.cultureDebit) + n(td.cultureCash) + n(td.cultureBooks) + n(td.gymGeneral) + n(td.gymPtLesson);
+            if (cultureSum > 0) cardBits.push(`문화·체육 ${fmtTax(cultureSum)}`);
+            if (n(td.market) > 0) cardBits.push(`전통시장 ${fmtTax(td.market)}`);
+            if (n(td.transit) > 0) cardBits.push(`대중교통 ${fmtTax(td.transit)}`);
+            if (cardBits.length > 0) lines.push(`- 카드·소비: ${cardBits.join(' | ')}`);
+
+            // 7-3. 연금 · 주거 · 금융 세액/소득공제
+            const finBits = [];
+            if (n(td.pensionSavings) > 0) finBits.push(`연금저축 ${fmtTax(td.pensionSavings)}`);
+            if (n(td.irp) > 0) finBits.push(`IRP ${fmtTax(td.irp)}`);
+            if (n(td.isaPensionTransfer) > 0) finBits.push(`ISA연금전환 ${fmtTax(td.isaPensionTransfer)}`);
+            if (n(td.housingSavings) > 0) finBits.push(`주택청약 ${fmtTax(td.housingSavings)}`);
+            if (n(td.rentExpenses) > 0) finBits.push(`월세 ${fmtTax(td.rentExpenses)}`);
+            if (n(td.housingLeaseRepay) > 0) finBits.push(`전세대출상환 ${fmtTax(td.housingLeaseRepay)}`);
+            if (n(td.mortgageInterest) > 0) finBits.push(`주담대이자 ${fmtTax(td.mortgageInterest)}`);
+            if (n(td.youthFund) > 0) finBits.push(`청년형장기펀드 ${fmtTax(td.youthFund)}`);
+            if (n(td.ventureInvestment) > 0) finBits.push(`벤처투자 ${fmtTax(td.ventureInvestment)}`);
+            if (finBits.length > 0) lines.push(`- 연금·주거·금융: ${finBits.join(' | ')}`);
+
+            // 7-4. 보장성보험 · 의료 · 교육 · 기부금
+            const etcBits = [];
+            const insSum = n(td.insuranceExpenses) + n(td.disabledInsuranceExpenses);
+            if (insSum > 0) etcBits.push(`보장성보험 ${fmtTax(insSum)}`);
+            const medSum = n(td.medicalGeneral) + n(td.medicalSenior) + n(td.medicalInfertility) + n(td.medicalPremature);
+            if (medSum > 0) etcBits.push(`의료비 ${fmtTax(medSum)}`);
+            if (n(td.educationExpenses) > 0) etcBits.push(`교육비 ${fmtTax(td.educationExpenses)}`);
+            const donSum = n(td.politicalDonation) + n(td.hometownUnder10) + n(td.hometown10to20) + n(td.hometownSpecialOver20) + n(td.hometownGeneralOver20) + n(td.specialDonation) + n(td.employeeStockDonation) + n(td.nonReligiousDonation) + n(td.religiousDonation);
+            if (donSum > 0) etcBits.push(`기부금 ${fmtTax(donSum)}`);
+            if (etcBits.length > 0) lines.push(`- 보험·의료·교육·기부: ${etcBits.join(' | ')}`);
+
+            if (basicBits.length === 0 && cardBits.length === 0 && finBits.length === 0 && etcBits.length === 0) {
+                lines.push('- 저장된 연말정산 항목 없음 (세부 수치 미입력)');
+            }
             lines.push('');
         }
 
