@@ -28,7 +28,7 @@ const FEATURE_CATALOG = [
         name: '노후 인생 가챠',
         icon: '🎰',
         category: '노후은퇴',
-        tag: 'HOT',
+        tag: '미니게임',
         isAvailable: true,
         summary: '내 순자산·저축률 스탯으로 돌려보는 65세 은퇴 5대 라이프스타일 슬롯',
         detail: '주거(한강뷰 vs 텐트), 이동(포르쉐 vs 뚜벅이), 식사(오마카세 vs 단식) 등 내 종합 재무 점수로 확률이 달라지는 대화형 노후 운명 셔플 게임.'
@@ -174,11 +174,14 @@ export default function ExtraFeaturesView({
                 </div>
             </div>
 
-            {/* 기능 선택 버튼 바: 금융 도구 행 + 게임류 별도 행 */}
+            {/* 기능 선택 버튼 바: 금융 도구 행(10열 고정) + 게임류 별도 행(10열 고정, 잔여 슬롯 준비중) */}
             {(() => {
+                const ROW_SLOTS = 10;
                 const GAME_IDS = new Set(['retirement-gacha', 'parking-game', 'blind-chart-game']);
                 const financeTools = FEATURE_CATALOG.filter(f => !GAME_IDS.has(f.id));
                 const gameTools = FEATURE_CATALOG.filter(f => GAME_IDS.has(f.id));
+                const financeEmptyCount = Math.max(0, ROW_SLOTS - financeTools.length);
+                const gameEmptyCount = Math.max(0, ROW_SLOTS - gameTools.length);
 
                 const renderFeatureCard = (feature, isGame = false) => {
                     const isSelected = selectedFeatureId === feature.id;
@@ -186,7 +189,7 @@ export default function ExtraFeaturesView({
                         <button
                             key={feature.id}
                             onClick={() => setSelectedFeatureId(feature.id)}
-                            className={`p-2.5 sm:p-3 rounded-xl border text-left transition-all duration-200 flex flex-col justify-between relative group cursor-pointer ${
+                            className={`p-2 rounded-xl border text-left transition-all duration-200 flex flex-col justify-between relative group cursor-pointer min-w-0 ${
                                 isSelected
                                     ? isGame
                                         ? 'bg-white dark:bg-slate-800 border-violet-600 dark:border-violet-500 ring-2 ring-violet-500/20 shadow-md translate-y-[-2px]'
@@ -194,8 +197,8 @@ export default function ExtraFeaturesView({
                                     : 'bg-white/70 dark:bg-slate-850/70 border-slate-200 dark:border-slate-800 hover:bg-white dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs'
                             }`}
                         >
-                            <div className="flex items-start justify-between w-full mb-1.5">
-                                <span className={`text-base sm:text-lg p-1 rounded-lg transition-transform group-hover:scale-110 ${
+                            <div className="flex items-start justify-between w-full mb-1.5 gap-1">
+                                <span className={`text-base p-1 rounded-lg transition-transform group-hover:scale-110 shrink-0 ${
                                     isSelected
                                         ? (isGame ? 'bg-violet-50 dark:bg-violet-950/60' : 'bg-indigo-50 dark:bg-indigo-950/60')
                                         : 'bg-slate-100 dark:bg-slate-800'
@@ -205,18 +208,16 @@ export default function ExtraFeaturesView({
                                 <span className={`text-[8px] font-black px-1.5 py-0.5 rounded-full whitespace-nowrap ${
                                     feature.tag === 'NEW'
                                         ? 'bg-indigo-600 text-white shadow-xs'
-                                        : feature.tag === 'HOT'
-                                            ? 'bg-rose-500 text-white shadow-xs'
-                                            : feature.isAvailable
-                                                ? 'bg-emerald-500 text-white shadow-xs'
-                                                : 'bg-slate-200 dark:bg-slate-750 text-slate-600 dark:text-slate-400'
+                                        : feature.isAvailable
+                                            ? 'bg-emerald-500 text-white shadow-xs'
+                                            : 'bg-slate-200 dark:bg-slate-750 text-slate-600 dark:text-slate-400'
                                 }`}>
                                     {feature.tag}
                                 </span>
                             </div>
 
-                            <div>
-                                <h4 className={`text-[11px] sm:text-xs font-black truncate transition-colors ${
+                            <div className="min-w-0">
+                                <h4 className={`text-[11px] font-black truncate transition-colors ${
                                     isSelected
                                         ? (isGame ? 'text-violet-600 dark:text-violet-400' : 'text-indigo-600 dark:text-indigo-400')
                                         : 'text-slate-800 dark:text-slate-200'
@@ -235,35 +236,48 @@ export default function ExtraFeaturesView({
                     );
                 };
 
+                const renderEmptySlot = (prefix, idx) => (
+                    <div
+                        key={`${prefix}-empty-${idx}`}
+                        aria-disabled="true"
+                        className="p-2 rounded-xl border border-dashed border-slate-200/90 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/20 flex flex-col items-center justify-center text-center min-h-[82px] select-none opacity-65"
+                    >
+                        <span className="text-sm text-slate-300 dark:text-slate-700 mb-1">＋</span>
+                        <span className="text-[10px] font-bold text-slate-400 dark:text-slate-600">준비중</span>
+                    </div>
+                );
+
                 return (
                     <div className="space-y-4">
-                        {/* 1행: 실전 금융 계산기 & 분석 도구 */}
+                        {/* 1행: 실전 금융 계산기 & 분석 도구 (10열 고정) */}
                         <div>
                             <div className="flex items-center justify-between mb-2">
                                 <span className="text-xs font-black text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                                     <span>🛠️</span> 금융 계산기 · 분석 도구
                                 </span>
                                 <span className="text-[11px] text-slate-400">
-                                    {financeTools.length}개 도구
+                                    {financeTools.length} / {ROW_SLOTS}
                                 </span>
                             </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2">
+                            <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-1.5 sm:gap-2">
                                 {financeTools.map(f => renderFeatureCard(f, false))}
+                                {Array.from({ length: financeEmptyCount }).map((_, i) => renderEmptySlot('fin', i))}
                             </div>
                         </div>
 
-                        {/* 2행: 미니게임 · 시뮬레이션 (별도 행) */}
+                        {/* 2행: 미니게임 · 시뮬레이션 (10열 고정) */}
                         <div>
                             <div className="flex items-center justify-between mb-2">
                                 <span className="text-xs font-black text-violet-700 dark:text-violet-300 flex items-center gap-1.5">
                                     <span>🎮</span> 미니게임 · 시뮬레이션
                                 </span>
                                 <span className="text-[11px] text-slate-400">
-                                    {gameTools.length}개 게임
+                                    {gameTools.length} / {ROW_SLOTS}
                                 </span>
                             </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-1.5 sm:gap-2">
                                 {gameTools.map(f => renderFeatureCard(f, true))}
+                                {Array.from({ length: gameEmptyCount }).map((_, i) => renderEmptySlot('game', i))}
                             </div>
                         </div>
                     </div>
@@ -345,7 +359,11 @@ export default function ExtraFeaturesView({
                         />
                     )}
                     {activeFeature.id === 'public-market-hub' && (
-                        <PublicMarketHub />
+                        <PublicMarketHub
+                            currentAppData={currentAppData}
+                            onUpdateAppDataField={onUpdateAppDataField}
+                            addToast={addToast}
+                        />
                     )}
                     {activeFeature.id === 'blind-chart-game' && (
                         <BlindChartGame addToast={addToast} />

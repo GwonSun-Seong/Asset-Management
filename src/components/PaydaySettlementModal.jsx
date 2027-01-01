@@ -94,6 +94,8 @@ export default function PaydaySettlementModal({
         const dayNames = ['일', '월', '화', '수', '목', '금', '토'];
 
         let d = new Date(y, m - 1, targetDay);
+        // 1일(월초)이 휴일이면 전월로 넘어가지 않고 익영업일(+1) 지급, 그 외(2일~말일)는 직전 영업일(-1) 지급
+        const stepDir = targetDay === 1 ? 1 : -1;
         const reasons = [];
         let shifted = 0;
         while (shifted < 10) {
@@ -102,7 +104,7 @@ export default function PaydaySettlementModal({
             const hName = holidayMap.get(ds);
             if (dow === 0 || dow === 6 || hName) {
                 if (shifted === 0) reasons.push(hName || (dow === 0 ? '일요일' : '토요일'));
-                d.setDate(d.getDate() - 1);
+                d.setDate(d.getDate() + stepDir);
                 shifted++;
             } else {
                 break;
@@ -110,6 +112,7 @@ export default function PaydaySettlementModal({
         }
         return {
             shifted,
+            direction: stepDir > 0 ? '익영업일' : '직전 영업일',
             actualMonth: d.getMonth() + 1,
             actualDay: d.getDate(),
             dowName: dayNames[d.getDay()],
@@ -423,7 +426,7 @@ export default function PaydaySettlementModal({
                                 {actualPaydayInfo && actualPaydayInfo.shifted > 0 && (
                                     <span
                                         className="text-[10px] font-black px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60"
-                                        title={`${salaryDay}일이 ${actualPaydayInfo.reason}이므로 직전 영업일(${actualPaydayInfo.actualMonth}/${actualPaydayInfo.actualDay}) 조기 입금`}
+                                        title={`${salaryDay}일이 ${actualPaydayInfo.reason}이므로 ${actualPaydayInfo.direction}(${actualPaydayInfo.actualMonth}/${actualPaydayInfo.actualDay}) 입금`}
                                     >
                                         📅 실입금 {actualPaydayInfo.actualMonth}/{actualPaydayInfo.actualDay}({actualPaydayInfo.dowName}) · {actualPaydayInfo.reason}
                                     </span>

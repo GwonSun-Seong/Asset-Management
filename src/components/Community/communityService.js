@@ -144,7 +144,7 @@ export const communityService = {
             }
         }
         const local = getLocalPosts();
-        return local.filter(p => (userId && p.user_id === userId) || (userEmail && p.author_email === userEmail)).length;
+        return local.filter(p => userId && p.user_id === userId).length;
     },
 
     // 1. 게시글 목록 조회
@@ -375,7 +375,6 @@ export const communityService = {
             is_notice = false,
             is_anonymous = false,
             author_name,
-            author_email,
             asset_snapshot = null,
             images = []
         } = postData;
@@ -393,7 +392,6 @@ export const communityService = {
                 displayAuthorName = profile.nickname;
             }
         }
-        const displayAuthorEmail = is_anonymous ? null : author_email;
 
         const newPost = {
             id: `post-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
@@ -407,7 +405,6 @@ export const communityService = {
             is_notice: !!is_notice,
             is_anonymous: !!is_anonymous,
             author_name: displayAuthorName,
-            author_email: displayAuthorEmail,
             asset_snapshot,
             images: Array.isArray(images) ? images : [],
             poll: null,
@@ -430,7 +427,6 @@ export const communityService = {
                     is_notice: newPost.is_notice,
                     is_anonymous: newPost.is_anonymous,
                     author_name: displayAuthorName,
-                    author_email: displayAuthorEmail,
                     asset_snapshot,
                     images: Array.isArray(images) ? images : [],
                     poll: null

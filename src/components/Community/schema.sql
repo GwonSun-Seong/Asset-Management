@@ -13,7 +13,6 @@ CREATE TABLE IF NOT EXISTS public.community_posts (
     is_notice BOOLEAN DEFAULT false,
     is_anonymous BOOLEAN DEFAULT false,
     author_name VARCHAR(50) NOT NULL,
-    author_email VARCHAR(100),
     asset_snapshot JSONB DEFAULT NULL,
     images JSONB DEFAULT '[]'::jsonb,  -- 추후 사진 업로드 확장용
     poll JSONB DEFAULT NULL,           -- 추후 투표 기능 확장용

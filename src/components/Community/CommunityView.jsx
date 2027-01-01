@@ -115,7 +115,7 @@ export default function CommunityView({
 
             let list = res.posts || [];
             if (myPostsOnly && currentUserId) {
-                list = list.filter(p => p.user_id === currentUserId || (currentUserEmail && p.author_email === currentUserEmail));
+                list = list.filter(p => p.user_id === currentUserId);
             }
             setPosts(list);
             setTotalCount(res.totalCount || list.length);
@@ -219,8 +219,7 @@ export default function CommunityView({
         await communityService.createPost(supabase, {
             ...postInputData,
             user_id: userId,
-            author_name: authorName,
-            author_email: authorEmail
+            author_name: authorName
         });
 
         setIsWriteModalOpen(false);

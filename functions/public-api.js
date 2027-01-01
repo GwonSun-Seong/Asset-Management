@@ -68,6 +68,20 @@ async function handleHolidays(params, encodedKey) {
     return { status: 200, ttl: 86400, data: { year: Number(year), month: Number(month), holidays } };
 }
 
+function normalizeDateStr(val) {
+    const s = String(val || '').trim();
+    if (/^\d{8}$/.test(s)) return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+    return s;
+}
+
+function extractSubRegion(address) {
+    const cleaned = String(address || '').replace(/^\s*[\(\[]\d{5}[\)\]]\s*/, '').trim();
+    const parts = cleaned.split(/\s+/).filter(Boolean);
+    if (parts.length < 2) return '';
+    if (/세종/.test(parts[0])) return '세종시';
+    return parts[1] || '';
+}
+
 async function handleCheongyak(params, encodedKey) {
     const region = String(params.get('region') || '').trim();
     if (region && !ALLOWED_REGIONS.has(region)) {
@@ -75,9 +89,13 @@ async function handleCheongyak(params, encodedKey) {
     }
 
     const page = Math.max(1, Math.min(5, Number(params.get('page')) || 1));
-    const perPage = Math.max(10, Math.min(50, Number(params.get('perPage')) || 30));
+    const perPage = Math.max(20, Math.min(100, Number(params.get('perPage')) || 100));
 
-    let url = `https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail?serviceKey=${encodedKey}&page=${page}&perPage=${perPage}`;
+    // 최근 90일 이후 모집공고만 조회 (과거 2020년 공고가 먼저 반환되는 odcloud 기본 정렬 문제 해결)
+    const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
+    const sinceStr = `${since.getFullYear()}-${String(since.getMonth() + 1).padStart(2, '0')}-${String(since.getDate()).padStart(2, '0')}`;
+
+    let url = `https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail?serviceKey=${encodedKey}&page=${page}&perPage=${perPage}&${encodeURIComponent('cond[RCRIT_PBLANC_DE::GTE]')}=${encodeURIComponent(sinceStr)}`;
     if (region) {
         url += `&${encodeURIComponent('cond[SUBSCRPT_AREA_CODE_NM::EQ]')}=${encodeURIComponent(region)}`;
     }
@@ -88,23 +106,26 @@ async function handleCheongyak(params, encodedKey) {
     const raw = await res.json();
     const rows = Array.isArray(raw?.data) ? raw.data : [];
 
-    const items = rows.map(r => ({
-        id: `${r.HOUSE_MANAGE_NO || ''}-${r.PBLANC_NO || ''}`,
-        name: r.HOUSE_NM || '단지명 미상',
-        region: r.SUBSCRPT_AREA_CODE_NM || '',
-        address: r.HSSPLY_ADRES || '',
-        supplyCount: Number(r.TOT_SUPLY_HSHLDCO) || 0,
-        announceDate: r.RCRIT_PBLANC_DE || '',
-        applyStart: r.RCEPT_BGNDE || r.GNRL_RNK1_CRSPAREA_RCPTDE || '',
-        applyEnd: r.RCEPT_ENDDE || r.GNRL_RNK1_ETC_AREA_RCPTDE || '',
-        winnerDate: r.PRZWNER_PRESNATN_DE || '',
-        moveInYm: r.MVN_PREARNGE_YM || '',
-        builder: r.CNSTRCT_ENTRPS_NM || r.BSNS_MBY_NM || '',
-        detailUrl: r.PBLANC_URL || 'https://www.applyhome.co.kr/'
-    }));
+    const items = rows.map(r => {
+        const address = r.HSSPLY_ADRES || '';
+        return {
+            id: `${r.HOUSE_MANAGE_NO || ''}-${r.PBLANC_NO || ''}`,
+            name: r.HOUSE_NM || '단지명 미상',
+            region: r.SUBSCRPT_AREA_CODE_NM || '',
+            subRegion: extractSubRegion(address),
+            address,
+            supplyCount: Number(r.TOT_SUPLY_HSHLDCO) || 0,
+            announceDate: normalizeDateStr(r.RCRIT_PBLANC_DE),
+            applyStart: normalizeDateStr(r.RCEPT_BGNDE || r.GNRL_RNK1_CRSPAREA_RCPTDE),
+            applyEnd: normalizeDateStr(r.RCEPT_ENDDE || r.GNRL_RNK1_ETC_AREA_RCPTDE),
+            winnerDate: normalizeDateStr(r.PRZWNER_PRESNATN_DE),
+            moveInYm: r.MVN_PREARNGE_YM || '',
+            builder: r.CNSTRCT_ENTRPS_NM || r.BSNS_MBY_NM || '',
+            detailUrl: r.PBLANC_URL || 'https://www.applyhome.co.kr/'
+        };
+    });
 
-    // Sort newest announceDate descending
-    items.sort((a, b) => String(b.announceDate).localeCompare(String(a.announceDate)));
+    items.sort((a, b) => String(b.applyStart || b.announceDate).localeCompare(String(a.applyStart || a.announceDate)));
 
     return {
         status: 200,
@@ -112,15 +133,19 @@ async function handleCheongyak(params, encodedKey) {
         data: {
             totalCount: Number(raw?.matchCount ?? raw?.totalCount ?? items.length),
             region: region || '전체',
+            since: sinceStr,
             items
         }
     };
 }
 
 async function handleGold(encodedKey) {
+    // 금융위원회 일반상품시세정보 공식 경로(/service/ 포함 우선 시도 + 버전 폴백)
     const endpoints = [
+        `https://apis.data.go.kr/1160100/service/GetGeneralProductInfoService/getGoldPriceInfo?serviceKey=${encodedKey}&resultType=json&numOfRows=10&pageNo=1`,
+        `https://apis.data.go.kr/1160100/service/GetGeneralProductInfoService2/getGoldPriceInfo?serviceKey=${encodedKey}&resultType=json&numOfRows=10&pageNo=1`,
+        `https://apis.data.go.kr/1160100/service/GetGeneralProductInfoService_V3/getGoldPriceInfo?serviceKey=${encodedKey}&resultType=json&numOfRows=10&pageNo=1`,
         `https://apis.data.go.kr/1160100/GetGeneralProductInfoService_V3/getGoldPriceInfo?serviceKey=${encodedKey}&resultType=json&numOfRows=10&pageNo=1`,
-        `https://apis.data.go.kr/1160100/GetGeneralProductInfoService_V2/getGoldPriceInfo?serviceKey=${encodedKey}&resultType=json&numOfRows=10&pageNo=1`,
         `https://apis.data.go.kr/1160100/GetGeneralProductInfoService/getGoldPriceInfo?serviceKey=${encodedKey}&resultType=json&numOfRows=10&pageNo=1`
     ];
 
