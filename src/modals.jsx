@@ -1307,6 +1307,69 @@ window.StockLinkModal = ({ isOpen, onClose, asset, onSave }) => {
     const [sortDirection, setSortDirection] = useState('asc');
     const [ocrPendingData, setOcrPendingData] = useState(null);
     const [duplicateActions, setDuplicateActions] = useState({});
+    // [신규] 종목 물타기/불타기 시뮬레이터 & 매수 반영 상태
+    const [buySimItemId, setBuySimItemId] = useState(null);
+    const [buySimShares, setBuySimShares] = useState('');
+    const [buySimPrice, setBuySimPrice] = useState('');
+    const [buySimDeductCash, setBuySimDeductCash] = useState(true);
+
+    const openBuySim = (item) => {
+        if (!item) return;
+        if (buySimItemId === item.id) {
+            setBuySimItemId(null);
+            return;
+        }
+        setBuySimItemId(item.id);
+        setBuySimShares('');
+        const defaultPrice = Math.round(Number(item.currentPrice) || Number(item.avgPrice) || 0);
+        setBuySimPrice(defaultPrice > 0 ? String(defaultPrice) : '');
+        setBuySimDeductCash(true);
+    };
+
+    const applyBuySim = (targetItem) => {
+        if (!targetItem) return;
+        const addShares = parseFloat(buySimShares);
+        const buyPrice = parseFloat(buySimPrice);
+        if (!Number.isFinite(addShares) || addShares <= 0) {
+            if (window.addToast) window.addToast('추가 매수 수량을 0보다 크게 입력해 주세요.', 'error');
+            return;
+        }
+        if (!Number.isFinite(buyPrice) || buyPrice <= 0) {
+            if (window.addToast) window.addToast('매수 단가(원)를 0보다 크게 입력해 주세요.', 'error');
+            return;
+        }
+        const oldShares = Number(targetItem.shares) || 0;
+        const oldAvg = Number(targetItem.avgPrice) || 0;
+        const newShares = Math.round((oldShares + addShares) * 10000) / 10000;
+        const newAvg = newShares > 0
+            ? Math.round(((oldShares * oldAvg) + (addShares * buyPrice)) / newShares)
+            : Math.round(buyPrice);
+        const costManwon = Math.round(((addShares * buyPrice) / 10000) * 100) / 100;
+
+        setLinkedItems(prev => prev.map(li => li.id === targetItem.id ? {
+            ...li,
+            shares: newShares,
+            avgPrice: newAvg,
+            _avgPriceConfirmed: true
+        } : li));
+
+        if (buySimDeductCash) {
+            setBaseAmount(prev => {
+                const cur = Number(prev) || 0;
+                return Math.max(0, Math.round((cur - costManwon) * 100) / 100);
+            });
+        }
+
+        setBuySimItemId(null);
+        setBuySimShares('');
+        setBuySimPrice('');
+        if (window.addToast) {
+            window.addToast(
+                `${targetItem.name} +${addShares}주 반영 (평단 ₩${newAvg.toLocaleString()}${buySimDeductCash ? `, 예수금 -${costManwon.toLocaleString()}만` : ''})`,
+                'success'
+            );
+        }
+    };
     
     const [currencyMode, setCurrencyMode] = useState(() => localStorage.getItem('asset_stock_currency_mode') || 'BOTH');
     const toggleCurrencyMode = (mode) => {
@@ -1338,6 +1401,9 @@ window.StockLinkModal = ({ isOpen, onClose, asset, onSave }) => {
         }));
         setBaseAmount(asset.baseAmount !== undefined ? asset.baseAmount : (asset.amount || 0));
         setLinkedItems(initialItems);
+        setBuySimItemId(null);
+        setBuySimShares('');
+        setBuySimPrice('');
         
         const initFetch = async () => {
             setIsInitialSyncing(true);
@@ -2651,6 +2717,174 @@ window.StockLinkModal = ({ isOpen, onClose, asset, onSave }) => {
                             );
                         })()}
 
+                        {/* [신규] 종목 물타기 / 불타기 시뮬레이터 & 원클릭 매수 반영 패널 */}
+                        {(() => {
+                            if (!buySimItemId) return null;
+                            const simItem = sortedItemsWithMeta.find(i => i.id === buySimItemId);
+                            if (!simItem) return null;
+                            const oldShares = Number(simItem.shares) || 0;
+                            const oldAvg = Number(simItem.avgPrice) || 0;
+                            const curPrice = Number(simItem.currentPrice) || oldAvg;
+                            const addShares = parseFloat(buySimShares) || 0;
+                            const buyPrice = parseFloat(buySimPrice) || 0;
+                            const costManwon = Math.round(((addShares * buyPrice) / 10000) * 100) / 100;
+                            const newShares = Math.round((oldShares + addShares) * 10000) / 10000;
+                            const newAvg = newShares > 0 && addShares > 0 && buyPrice > 0
+                                ? Math.round(((oldShares * oldAvg) + (addShares * buyPrice)) / newShares)
+                                : oldAvg;
+                            const avgDiff = newAvg - oldAvg;
+                            const avgDiffPct = oldAvg > 0 ? ((avgDiff / oldAvg) * 100) : 0;
+                            const curCash = Number(baseAmount) || 0;
+                            const afterCash = buySimDeductCash ? Math.max(0, Math.round((curCash - costManwon) * 100) / 100) : curCash;
+                            const isCashShort = buySimDeductCash && costManwon > curCash;
+                            const modeLabel = buyPrice > 0 && oldAvg > 0
+                                ? (buyPrice < oldAvg ? '물타기' : buyPrice > oldAvg ? '불타기' : '동일가 추가')
+                                : '추가 매수';
+
+                            return (
+                                <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/35 border border-indigo-200 dark:border-indigo-800/70 space-y-3 animate-in fade-in duration-150">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <span className="px-2 py-0.5 rounded-lg bg-indigo-600 text-white text-[10px] font-black shrink-0">{modeLabel}</span>
+                                            <span className="font-black text-sm text-slate-900 dark:text-white truncate">{simItem.name}</span>
+                                            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold hidden sm:inline">
+                                                현재 {oldShares}주 · 평단 ₩{Math.round(oldAvg).toLocaleString()}
+                                            </span>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setBuySimItemId(null)}
+                                            className="text-xs font-bold text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 px-2 py-1 rounded-lg"
+                                        >
+                                            닫기 ✕
+                                        </button>
+                                    </div>
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                        <div>
+                                            <div className="flex items-center justify-between mb-1">
+                                                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">추가 매수 수량 (주)</label>
+                                                <div className="flex items-center gap-1">
+                                                    {[1, 5, 10, 50].map(q => (
+                                                        <button
+                                                            key={q}
+                                                            type="button"
+                                                            onClick={() => setBuySimShares(String((parseFloat(buySimShares) || 0) + q))}
+                                                            className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:border-indigo-400"
+                                                        >
+                                                            +{q}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                step="any"
+                                                placeholder="예: 10"
+                                                value={buySimShares}
+                                                onChange={(e) => setBuySimShares(e.target.value)}
+                                                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 text-sm font-black text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 tabular-nums"
+                                            />
+                                        </div>
+                                        <div>
+                                            <div className="flex items-center justify-between mb-1">
+                                                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">매수 단가 (원)</label>
+                                                <div className="flex items-center gap-1">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setBuySimPrice(String(Math.round(curPrice)))}
+                                                        className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:border-indigo-400"
+                                                    >
+                                                        현재가
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setBuySimPrice(String(Math.round(curPrice * 0.95)))}
+                                                        className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-blue-600 dark:text-blue-400 hover:border-blue-400"
+                                                    >
+                                                        -5%
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setBuySimPrice(String(Math.round(curPrice * 0.9)))}
+                                                        className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-bold text-blue-600 dark:text-blue-400 hover:border-blue-400"
+                                                    >
+                                                        -10%
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <input
+                                                type="number"
+                                                min="0"
+                                                step="any"
+                                                placeholder="예: 24500"
+                                                value={buySimPrice}
+                                                onChange={(e) => setBuySimPrice(e.target.value)}
+                                                className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 text-sm font-black text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 tabular-nums"
+                                            />
+                                        </div>
+                                    </div>
+
+                                    {/* 실시간 예상 결과 */}
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-white/90 dark:bg-slate-900/70 rounded-xl p-2.5 border border-indigo-100 dark:border-indigo-900/60 text-xs">
+                                        <div>
+                                            <div className="text-[10px] font-bold text-slate-400">예상 평단가</div>
+                                            <div className="font-black text-slate-900 dark:text-white tabular-nums mt-0.5">
+                                                ₩{newAvg.toLocaleString()}
+                                            </div>
+                                            {addShares > 0 && buyPrice > 0 && oldAvg > 0 && (
+                                                <div className={`text-[10px] font-bold tabular-nums ${avgDiff < 0 ? 'text-blue-600 dark:text-blue-400' : avgDiff > 0 ? 'text-red-500 dark:text-red-400' : 'text-slate-400'}`}>
+                                                    {avgDiff >= 0 ? '+' : ''}{avgDiff.toLocaleString()}원 ({avgDiffPct >= 0 ? '+' : ''}{avgDiffPct.toFixed(1)}%)
+                                                </div>
+                                            )}
+                                        </div>
+                                        <div>
+                                            <div className="text-[10px] font-bold text-slate-400">예상 보유수량</div>
+                                            <div className="font-black text-slate-900 dark:text-white tabular-nums mt-0.5">
+                                                {oldShares} → {newShares}주
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <div className="text-[10px] font-bold text-slate-400">추가 매수금액</div>
+                                            <div className="font-black text-indigo-600 dark:text-indigo-400 tabular-nums mt-0.5">
+                                                {costManwon.toLocaleString()}만
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <div className="text-[10px] font-bold text-slate-400">반영 후 예수금</div>
+                                            <div className={`font-black tabular-nums mt-0.5 ${isCashShort ? 'text-amber-600 dark:text-amber-400' : 'text-slate-800 dark:text-slate-200'}`}>
+                                                {curCash.toLocaleString()} → {afterCash.toLocaleString()}만
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                        <label className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+                                            <input
+                                                type="checkbox"
+                                                checked={buySimDeductCash}
+                                                onChange={(e) => setBuySimDeductCash(e.target.checked)}
+                                                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                                            />
+                                            <span>계좌 예수금(현금)에서 매수금액 자동 차감</span>
+                                            {isCashShort && (
+                                                <span className="text-[10px] font-black text-amber-600 dark:text-amber-400">(예수금 초과 → 0만 처리)</span>
+                                            )}
+                                        </label>
+                                        <button
+                                            type="button"
+                                            onClick={() => applyBuySim(simItem)}
+                                            disabled={!(addShares > 0 && buyPrice > 0)}
+                                            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-black shadow-sm transition-all cursor-pointer shrink-0"
+                                        >
+                                            매수 반영
+                                        </button>
+                                    </div>
+                                </div>
+                            );
+                        })()}
+
                         {/* 데스크톱 전용 테이블 (md 이상) */}
                         <div className="hidden md:block overflow-x-auto">
                             <table className="w-full text-left border-separate border-spacing-y-2 min-w-[600px]">
@@ -2958,9 +3192,23 @@ window.StockLinkModal = ({ isOpen, onClose, asset, onSave }) => {
                                                     <div className="text-[10px] font-bold text-slate-400">{(item.weight || 0).toFixed(1)}%</div>
                                                 </td>
                                                 <td className="py-3 pr-4 text-right rounded-r-2xl">
-                                                    <button onClick={() => setLinkedItems(prev => prev.filter(li => li.id !== item.id))} className="p-1.5 text-slate-300 hover:text-red-500 transition-colors">
-                                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-                                                    </button>
+                                                    <div className="flex items-center justify-end gap-1">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openBuySim(item)}
+                                                            title="물타기/불타기 평단가 시뮬레이션 및 매수 반영"
+                                                            className={`px-2 py-1 rounded-lg text-[10px] font-black transition-all cursor-pointer whitespace-nowrap ${
+                                                                buySimItemId === item.id
+                                                                    ? 'bg-indigo-600 text-white shadow-xs'
+                                                                    : 'bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/70'
+                                                            }`}
+                                                        >
+                                                            +매수
+                                                        </button>
+                                                        <button onClick={() => setLinkedItems(prev => prev.filter(li => li.id !== item.id))} className="p-1.5 text-slate-300 hover:text-red-500 transition-colors">
+                                                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                                        </button>
+                                                    </div>
                                                 </td>
                                             </tr>
                                             {/* 인라인 에러 행 제거 (리스트 아래 일괄 출력 처리) */}
@@ -3149,8 +3397,19 @@ window.StockLinkModal = ({ isOpen, onClose, asset, onSave }) => {
                                             </div>
                                         </div>
 
-                                        {/* 하단: 삭제 버튼 */}
-                                        <div className="flex justify-end pt-1">
+                                        {/* 하단: 추가매수 & 삭제 버튼 */}
+                                        <div className="flex items-center justify-end gap-1.5 pt-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => openBuySim(item)}
+                                                className={`text-[10px] font-black flex items-center gap-1 px-2.5 py-1 rounded-lg transition-all ${
+                                                    buySimItemId === item.id
+                                                        ? 'bg-indigo-600 text-white'
+                                                        : 'bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-300 hover:bg-indigo-100'
+                                                }`}
+                                            >
+                                                <span>+매수 시뮬</span>
+                                            </button>
                                             <button 
                                                 onClick={() => setLinkedItems(prev => prev.filter(li => li.id !== item.id))} 
                                                 className="text-[10px] text-red-500 hover:text-red-700 font-bold flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 transition-all"

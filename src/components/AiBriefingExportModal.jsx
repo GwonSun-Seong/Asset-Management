@@ -211,6 +211,33 @@ export default function AiBriefingExportModal({
             let totalStockVal = 0;
             let usdExposedVal = 0;
 
+            // 1차 스캔: 동일 티커에 대해 어느 계좌든 명시적으로 지정된 category 우선 수집
+            const explicitTickerCategoryMap = new Map();
+            Object.keys(assets).forEach(secKey => {
+                (assets[secKey] || []).forEach(acc => {
+                    (acc?.linkedItems || []).forEach(item => {
+                        const tk = (item?.ticker || '').trim().toUpperCase();
+                        if (tk && item?.category) {
+                            explicitTickerCategoryMap.set(tk, item.category);
+                        }
+                    });
+                });
+            });
+
+            // App.jsx 포트폴리오/종목표와 100% 동일한 자동 분류 규칙
+            const resolveStockCategory = (item) => {
+                const ticker = (item?.ticker || '').trim().toUpperCase();
+                const explicit = item?.category || explicitTickerCategoryMap.get(ticker);
+                if (explicit) return explicit;
+                const name = item?.name || '';
+                if (/GOLD|IAU|GLD|411060|금현물|금\s*99/i.test(ticker) || /금현물|금\s*99|골드/i.test(name)) return '금';
+                if (/BTC|ETH|SOL|XRP|DOGE|코인|가상자산|비트코인|이더리움/i.test(ticker) || /비트코인|이더리움/i.test(name)) return '코인';
+                if (/CD금리|KOFR|머니마켓|단기채|MMF/i.test(name)) return '현금';
+                if (/^(TLT|IEF|SHY|BND|AGG|GOVT|EDV|TMF|TMV|LQD|HYG|TIP|VGIT|VGLT|VGSH|SGOV|BIL)$/i.test(ticker) || /국채|국고채|회사채|채권|미국채|장기채|중기채|종합채권|전단채|산금채/i.test(name)) return '채권';
+                if (/S&P500|SP500|나스닥|NASDAQ|코스피|200|VOO|QQQ|SPY|IVV|SCHD|379800|379810|360750|449180|ETF/i.test(name) || /^(VOO|QQQ|SPY|IVV|SCHD|JEPI|JEPQ|VT|VTI|379800|379810|360750|449180)$/i.test(ticker)) return '지수';
+                return '개별주';
+            };
+
             Object.keys(assets).forEach(secKey => {
                 (assets[secKey] || []).forEach(acc => {
                     (acc?.linkedItems || []).forEach(item => {
@@ -218,6 +245,7 @@ export default function AiBriefingExportModal({
                         if (!item?.ticker || shares <= 0) return;
                         const curPrice = Number(item.currentPrice) || 0;
                         const avgPrice = Number(item.avgPrice) || 0;
+                        const basePrice = Number(item.basePrice) || 0;
                         const valMan = (curPrice * shares) / 10000;
                         totalStockVal += valMan;
 
@@ -226,16 +254,19 @@ export default function AiBriefingExportModal({
                         if (isDirectUsd || isKrUsEtf) usdExposedVal += valMan;
 
                         const profitPct = avgPrice > 0 ? ((curPrice - avgPrice) / avgPrice) * 100 : 0;
+                        const changePct = (curPrice > 0 && basePrice > 0 && basePrice !== curPrice)
+                            ? ((curPrice - basePrice) / basePrice) * 100
+                            : (Number(item.changePct) || 0);
                         stockRows.push({
                             name: item.name || item.ticker,
                             ticker: item.ticker,
-                            category: item.category || '개별주',
+                            category: resolveStockCategory(item),
                             shares,
                             avgPrice,
                             curPrice,
                             valMan,
                             profitPct,
-                            changePct: Number(item.changePct) || 0,
+                            changePct,
                             accountName: acc.name || SECTOR_LABELS[secKey]
                         });
                     });

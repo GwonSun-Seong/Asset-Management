@@ -7,6 +7,8 @@ const ImpulseBuyJudge = lazy(() => import('./ImpulseBuyJudge'));
 const LadderExitSimulator = lazy(() => import('./LadderExitSimulator'));
 const FxSensitivityDashboard = lazy(() => import('./FxSensitivityDashboard'));
 const ReverseGoalSolver = lazy(() => import('./ReverseGoalSolver'));
+const HousingCompareCalculator = lazy(() => import('./HousingCompareCalculator'));
+const BlindChartGame = lazy(() => import('./BlindChartGame'));
 
 // 추가 기능 카탈로그 정의 (버튼 형태로 나열)
 const FEATURE_CATALOG = [
@@ -79,6 +81,26 @@ const FEATURE_CATALOG = [
         isAvailable: true,
         summary: '"N년 뒤 M억 모으려면?" 필요한 월 추가저축 vs 목표 수익률 계산',
         detail: '원하는 목표 기간과 목표 순자산을 설정했을 때, 오늘 당장 늘려야 할 월 저축액과 필요 수익률 조합을 자동으로 계산합니다.'
+    },
+    {
+        id: 'housing-compare',
+        name: '전세·월세·매매 비교기',
+        icon: '🏠',
+        category: '주거전략',
+        tag: 'NEW',
+        isAvailable: true,
+        summary: '보증금 기회비용·대출이자·취득세·집값 상승률 반영 손익분기 계산',
+        detail: '동일한 초기 자본을 기준으로 전세, 월세, 매매 중 N년 거주 시 실질 주거비용이 가장 적은 선택과 매매 손익분기 상승률을 계산합니다.'
+    },
+    {
+        id: 'blind-chart-game',
+        name: '랜덤 차트 단타',
+        icon: '📈',
+        category: '미니게임',
+        tag: '미니게임',
+        isAvailable: true,
+        summary: '매 판 랜덤 생성되는 가상 차트에서 30초 안에 최고 수익률 도전',
+        detail: '급등·하락·V자 반등·설거지·박스권 등 8가지 랜덤 가상 차트 패턴을 0.5초마다 플레이하며 매수·풀매수·공매도·청산으로 존버 수익률을 이겨보세요.'
     }
 ];
 
@@ -141,71 +163,101 @@ export default function ExtraFeaturesView({
                 </div>
             </div>
 
-            {/* 기능 선택 버튼 바 (9개 항목에 맞춰 컴팩트 사이즈로 조절) */}
-            <div>
-                <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-black text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                        <span>🛠️</span> 기능 바로가기 선택
-                    </span>
-                    <span className="text-[11px] text-slate-400">
-                        {FEATURE_CATALOG.filter(f => f.isAvailable).length}개 활성 / {FEATURE_CATALOG.length}개 툴
-                    </span>
-                </div>
+            {/* 기능 선택 버튼 바: 금융 도구 행 + 게임류 별도 행 */}
+            {(() => {
+                const GAME_IDS = new Set(['retirement-gacha', 'parking-game', 'blind-chart-game']);
+                const financeTools = FEATURE_CATALOG.filter(f => !GAME_IDS.has(f.id));
+                const gameTools = FEATURE_CATALOG.filter(f => GAME_IDS.has(f.id));
 
-                {/* 9개 카드 컴팩트 그리드 (모바일 2열 / 태블릿 3열 / 데스크톱 9열) */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-1.5 sm:gap-2">
-                    {FEATURE_CATALOG.map((feature) => {
-                        const isSelected = selectedFeatureId === feature.id;
-                        return (
-                            <button
-                                key={feature.id}
-                                onClick={() => setSelectedFeatureId(feature.id)}
-                                className={`p-2 sm:p-2.5 rounded-xl border text-left transition-all duration-200 flex flex-col justify-between relative group cursor-pointer ${
+                const renderFeatureCard = (feature, isGame = false) => {
+                    const isSelected = selectedFeatureId === feature.id;
+                    return (
+                        <button
+                            key={feature.id}
+                            onClick={() => setSelectedFeatureId(feature.id)}
+                            className={`p-2.5 sm:p-3 rounded-xl border text-left transition-all duration-200 flex flex-col justify-between relative group cursor-pointer ${
+                                isSelected
+                                    ? isGame
+                                        ? 'bg-white dark:bg-slate-800 border-violet-600 dark:border-violet-500 ring-2 ring-violet-500/20 shadow-md translate-y-[-2px]'
+                                        : 'bg-white dark:bg-slate-800 border-indigo-600 dark:border-indigo-500 ring-2 ring-indigo-500/20 shadow-md translate-y-[-2px]'
+                                    : 'bg-white/70 dark:bg-slate-850/70 border-slate-200 dark:border-slate-800 hover:bg-white dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs'
+                            }`}
+                        >
+                            <div className="flex items-start justify-between w-full mb-1.5">
+                                <span className={`text-base sm:text-lg p-1 rounded-lg transition-transform group-hover:scale-110 ${
                                     isSelected
-                                        ? 'bg-white dark:bg-slate-800 border-indigo-600 dark:border-indigo-500 ring-2 ring-indigo-500/20 shadow-md translate-y-[-2px]'
-                                        : 'bg-white/70 dark:bg-slate-850/70 border-slate-200 dark:border-slate-800 hover:bg-white dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-700 shadow-2xs'
-                                }`}
-                            >
-                                <div className="flex items-start justify-between w-full mb-1.5">
-                                    <span className={`text-base sm:text-lg p-1 rounded-lg transition-transform group-hover:scale-110 ${
-                                        isSelected 
-                                            ? 'bg-indigo-50 dark:bg-indigo-950/60' 
-                                            : 'bg-slate-100 dark:bg-slate-800'
-                                    }`}>
-                                        {feature.icon}
-                                    </span>
-                                    <span className={`text-[8px] font-black px-1.5 py-0.5 rounded-full whitespace-nowrap ${
-                                        feature.tag === 'NEW'
-                                            ? 'bg-indigo-600 text-white shadow-xs'
+                                        ? (isGame ? 'bg-violet-50 dark:bg-violet-950/60' : 'bg-indigo-50 dark:bg-indigo-950/60')
+                                        : 'bg-slate-100 dark:bg-slate-800'
+                                }`}>
+                                    {feature.icon}
+                                </span>
+                                <span className={`text-[8px] font-black px-1.5 py-0.5 rounded-full whitespace-nowrap ${
+                                    feature.tag === 'NEW'
+                                        ? 'bg-indigo-600 text-white shadow-xs'
+                                        : feature.tag === 'HOT'
+                                            ? 'bg-rose-500 text-white shadow-xs'
                                             : feature.isAvailable
                                                 ? 'bg-emerald-500 text-white shadow-xs'
                                                 : 'bg-slate-200 dark:bg-slate-750 text-slate-600 dark:text-slate-400'
-                                    }`}>
-                                        {feature.tag}
-                                    </span>
-                                </div>
+                                }`}>
+                                    {feature.tag}
+                                </span>
+                            </div>
 
-                                <div>
-                                    <h4 className={`text-[11px] font-black truncate transition-colors ${
-                                        isSelected 
-                                            ? 'text-indigo-600 dark:text-indigo-400' 
-                                            : 'text-slate-800 dark:text-slate-200'
-                                    }`}>
-                                        {feature.name}
-                                    </h4>
-                                    <p className="text-[9px] text-slate-400 mt-0.5 line-clamp-1">
-                                        {feature.summary}
-                                    </p>
-                                </div>
+                            <div>
+                                <h4 className={`text-[11px] sm:text-xs font-black truncate transition-colors ${
+                                    isSelected
+                                        ? (isGame ? 'text-violet-600 dark:text-violet-400' : 'text-indigo-600 dark:text-indigo-400')
+                                        : 'text-slate-800 dark:text-slate-200'
+                                }`}>
+                                    {feature.name}
+                                </h4>
+                                <p className="text-[9px] text-slate-400 mt-0.5 line-clamp-1">
+                                    {feature.summary}
+                                </p>
+                            </div>
 
-                                {isSelected && (
-                                    <div className="w-full h-0.5 bg-indigo-600 dark:bg-indigo-400 rounded-full mt-1.5 animate-in fade-in duration-200"></div>
-                                )}
-                            </button>
-                        );
-                    })}
-                </div>
-            </div>
+                            {isSelected && (
+                                <div className={`w-full h-0.5 rounded-full mt-1.5 animate-in fade-in duration-200 ${isGame ? 'bg-violet-600 dark:bg-violet-400' : 'bg-indigo-600 dark:bg-indigo-400'}`}></div>
+                            )}
+                        </button>
+                    );
+                };
+
+                return (
+                    <div className="space-y-4">
+                        {/* 1행: 실전 금융 계산기 & 분석 도구 */}
+                        <div>
+                            <div className="flex items-center justify-between mb-2">
+                                <span className="text-xs font-black text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                                    <span>🛠️</span> 금융 계산기 · 분석 도구
+                                </span>
+                                <span className="text-[11px] text-slate-400">
+                                    {financeTools.length}개 도구
+                                </span>
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                                {financeTools.map(f => renderFeatureCard(f, false))}
+                            </div>
+                        </div>
+
+                        {/* 2행: 미니게임 · 시뮬레이션 (별도 행) */}
+                        <div>
+                            <div className="flex items-center justify-between mb-2">
+                                <span className="text-xs font-black text-violet-700 dark:text-violet-300 flex items-center gap-1.5">
+                                    <span>🎮</span> 미니게임 · 시뮬레이션
+                                </span>
+                                <span className="text-[11px] text-slate-400">
+                                    {gameTools.length}개 게임
+                                </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                {gameTools.map(f => renderFeatureCard(f, true))}
+                            </div>
+                        </div>
+                    </div>
+                );
+            })()}
 
             {/* 선택된 기능 콘텐츠 영역 (Suspense 지연 로딩 적용) */}
             <div className="pt-2">
@@ -272,6 +324,17 @@ export default function ExtraFeaturesView({
                             addToast={addToast}
                             displayMode={displayMode}
                         />
+                    )}
+                    {activeFeature.id === 'housing-compare' && (
+                        <HousingCompareCalculator
+                            currentAppData={currentAppData}
+                            currentCalculation={currentCalculation}
+                            addToast={addToast}
+                            onUpdateAppDataField={onUpdateAppDataField}
+                        />
+                    )}
+                    {activeFeature.id === 'blind-chart-game' && (
+                        <BlindChartGame addToast={addToast} />
                     )}
                     {!activeFeature.isAvailable && (
                         <div className="p-10 rounded-3xl bg-white dark:bg-slate-850 border border-dashed border-slate-300 dark:border-slate-700 text-center space-y-4">

@@ -82,6 +82,8 @@ const GlobalSearchModal = ({
             { id: 'tool:ladder-exit', title: '분할 익절 계산기', subtitle: '추가 기능 · 단계별 매도 실현수익·본전 방어선', keywords: '분할익절 익절 매도 사다리 타점 본전 계산기', run: () => onOpenTool('ladder-exit') },
             { id: 'tool:fx-sensitivity', title: '환율 민감도 분석', subtitle: '추가 기능 · 미국 직투·ETF 원/달러 스트레스 테스트', keywords: '환율 달러 환노출 환헤지 미국 etf 민감도', run: () => onOpenTool('fx-sensitivity') },
             { id: 'tool:reverse-goal-solver', title: '목표 달성 계산기', subtitle: '추가 기능 · 필요 월 저축액 vs 목표 수익률 역산', keywords: '목표달성 역산 목표금액 필요저축 필요수익률 계산기', run: () => onOpenTool('reverse-goal-solver') },
+            { id: 'tool:housing-compare', title: '전세·월세·매매 비교기', subtitle: '추가 기능 · 보증금 기회비용·대출이자·취득세 손익분기 계산', keywords: '전세 월세 매매 대출 주담대 집값 부동산 주거 손익분기 계산기', run: () => onOpenTool('housing-compare') },
+            { id: 'tool:blind-chart-game', title: '랜덤 차트 단타 서바이벌', subtitle: '추가 기능 · 30초 가상 랜덤 차트 매수·공매도 미니게임', keywords: '차트 랜덤 단타 서바이벌 게임 주식 공매도 숏 스캘핑', run: () => onOpenTool('blind-chart-game') },
             { id: 'tool:retirement-gacha', title: '노후 인생 가챠', subtitle: '추가 기능 · 65세 은퇴 라이프스타일 시뮬레이션', keywords: '노후 가챠 은퇴 슬롯 라이프스타일 게임', run: () => onOpenTool('retirement-gacha') },
             { id: 'tool:parking-game', title: '정밀 주차 게임', subtitle: '추가 기능 · 30초 미니게임', keywords: '주차 게임 미니게임 운전', run: () => onOpenTool('parking-game') }
         ];
@@ -89,6 +91,7 @@ const GlobalSearchModal = ({
 
         // 2. 빠른 실행 · 모달
         const actions = [
+            { id: 'act:transfer', title: '계좌 간 원클릭 이체', subtitle: '출금→입금 계좌 잔액 동시 반영 및 대출 원금 상환', keywords: '이체 송금 계좌이동 상환 예수금 출금 입금', quick: true, run: () => onRunAction('transfer') },
             { id: 'act:payday', title: '월급날 정산', subtitle: '이번 달 저축·대출·소비 현금흐름 정산 팝업', keywords: '월급 정산 급여 이체 현금흐름', quick: true, run: () => onRunAction('payday') },
             { id: 'act:screenshot', title: '스크린샷으로 자산 업데이트', subtitle: '토스·증권사 캡처 이미지로 잔액 자동 반영', keywords: '스크린샷 사진 캡처 업데이트 ocr 이미지', run: () => onRunAction('screenshot') },
             { id: 'act:export', title: '보고서 내보내기 (PDF / AI 마크다운)', subtitle: 'PDF 리포트 출력 또는 AI 분석용 마크다운 복사', keywords: '내보내기 pdf 마크다운 md ai 브리핑 보고서 출력', quick: true, run: () => onRunAction('export') },

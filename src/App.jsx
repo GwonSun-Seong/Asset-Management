@@ -18,6 +18,7 @@ const PortfolioHeatmap = lazy(() => import('./components/PortfolioHeatmap'));
 const HistoryAnalyticsExtras = lazy(() => import('./components/HistoryAnalyticsExtras'));
 const QuickOnboardingModal = lazy(() => import('./components/QuickOnboardingModal'));
 const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportModal'));
+const AccountTransferModal = lazy(() => import('./components/AccountTransferModal'));
 
         const CoreSettingsCard = ({
             monthlySalary, setMonthlySalary, baseDate, setBaseDate, // [변경] baseMonth -> baseDate
@@ -1711,6 +1712,7 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                 import('./game.jsx').then(() => setIsGameLoaded(true)).catch(() => {});
             }, [isGameModalOpen, isGameLoaded]);
             const [isScreenshotModalOpen, setIsScreenshotModalOpen] = useState(false); // [추가] 스크린샷 모달 상태
+            const [isTransferModalOpen, setIsTransferModalOpen] = useState(false); // [추가] 계좌 간 원클릭 이체 모달 상태
             const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false); // [추가] 글로벌 통합 검색 모달 상태
             const [targetToolFeatureId, setTargetToolFeatureId] = useState(null); // [추가] 통합 검색 → 추가 기능 직행 대상
             useEffect(() => {
@@ -3782,18 +3784,75 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
 
         useEffect(() => {
             const handleKeyDown = (e) => {
-                const isSave = ((e.ctrlKey || e.metaKey) && e.key === 's') || (e.altKey && e.key === 's');
+                const isSave = ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') || (e.altKey && e.key.toLowerCase() === 's');
                 if (isSave) {
                     e.preventDefault();
                     const currentData = appDataRef.current;
                     const currentEditingPhase = editingPhaseRef.current; // [보안] 최신 상태 참조
-                    if (currentData) {
+                    if (currentData && !currentData.isDemo) {
                         const trueAppData = getPhaseMergedAppData(currentData, currentEditingPhase);
 
+                        // [업그레이드] Ctrl+S 시 DB 저장 + 오늘 자산 히스토리 스냅샷 동시 동기화 (Race Condition 방지)
+                        let nextHistory = Array.isArray(assetHistoryRef.current) ? [...assetHistoryRef.current] : [];
+                        let savedNetWorth = 0;
+                        let currentDate = '';
+                        try {
+                            const now = new Date();
+                            currentDate = typeof getKSTTodayString === 'function'
+                                ? getKSTTodayString(now)
+                                : (window.getKSTTodayString ? window.getKSTTodayString(now) : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`);
+                            const currentTime = typeof getKSTTimeString === 'function'
+                                ? getKSTTimeString(now)
+                                : (window.getKSTTimeString ? window.getKSTTimeString(now) : '12:00:00');
+                            let grossSum = 0;
+                            let loanSum = 0;
+                            Object.entries(trueAppData?.assets || {}).forEach(([sk, list]) => {
+                                if (!Array.isArray(list)) return;
+                                list.forEach((item) => {
+                                    const amt = Number(item?.amount) || 0;
+                                    if (sk === 'loan') loanSum += amt;
+                                    else grossSum += amt;
+                                });
+                            });
+                            const grossWorth = Math.round(grossSum * 100) / 100;
+                            const netWorth = Math.round((grossSum - loanSum) * 100) / 100;
+                            savedNetWorth = netWorth;
+
+                            const existingIndex = nextHistory.findIndex(item => item && item.date === currentDate);
+                            const existingPoint = existingIndex >= 0 ? nextHistory[existingIndex] : null;
+                            const detailSnap = buildHistoryDetailSnapshot(trueAppData, existingPoint);
+                            const updatedPoint = {
+                                ...(existingPoint || {}),
+                                date: currentDate,
+                                time: currentTime,
+                                netWorth,
+                                grossWorth,
+                                timestamp: now.getTime(),
+                                fxRate: detailSnap.fxRate,
+                                stocks: detailSnap.stocks,
+                                accounts: detailSnap.accounts
+                            };
+                            if (existingIndex >= 0) {
+                                nextHistory[existingIndex] = updatedPoint;
+                            } else {
+                                nextHistory.push(updatedPoint);
+                            }
+                            nextHistory = nextHistory.sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+                            assetHistoryRef.current = nextHistory;
+                            setAssetHistory(nextHistory);
+                            localStorage.setItem('assetDashboardHistory', JSON.stringify(nextHistory));
+                        } catch (histErr) {
+                            console.error('Ctrl+S 히스토리 스냅샷 갱신 오류:', histErr);
+                        }
+
                         localStorage.setItem('assetDashboardDataV3', JSON.stringify(trueAppData));
-                        saveToCloud({ appData: trueAppData, scenarios: scenariosRef.current, assetHistory: assetHistoryRef.current, referenceScenarios: referenceScenarios }, true);
+                        saveToCloud({ appData: trueAppData, scenarios: scenariosRef.current, assetHistory: nextHistory, referenceScenarios: referenceScenarios }, true);
                         setShowSaveToast(true);
                         setTimeout(() => setShowSaveToast(false), 2000);
+                        if (currentDate) {
+                            const activeDisplayMode = trueAppData?.displayMode || 'amount';
+                            addToast(`DB 및 오늘(${currentDate}) 자산 히스토리 저장 완료 (순자산 ${formatNumber(savedNetWorth, activeDisplayMode)}만)`, 'success');
+                        }
                     }
                 }
                 if (e.key === 'Escape') {
@@ -3802,6 +3861,7 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                     setIsProModalOpen(false); setIsEncryptionModalOpen(false);
                     setIsPasswordPromptOpen(false); setIsQuickPanelOpen(false);
                     setIsGuideOpen(false);
+                    setIsTransferModalOpen(false);
                 }
                 
                 const isUndo = (e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.key.toLowerCase() === 'z') && !e.shiftKey;
@@ -10661,10 +10721,19 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
 
                 return (
                 <div className="space-y-4"> 
-                    {/* 고밀도 프로 툴바: 컴팩트 카드/고밀도 표 전환 + 밀도 + 모두 접기 */}
+                    {/* 고밀도 프로 툴바: 계좌 이체 + 컴팩트 카드/고밀도 표 전환 + 밀도 + 모두 접기 */}
                     {!isExporting && (
                         <div className="flex items-center justify-end gap-2 flex-wrap">
                             <div className="flex items-center gap-2 flex-wrap">
+                                <button
+                                    type="button"
+                                    onClick={() => setIsTransferModalOpen(true)}
+                                    title="계좌 간 잔액 이체 및 대출 원금 상환 (Ctrl+Z 실행취소 지원)"
+                                    className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                                >
+                                    <span>⇄</span>
+                                    <span>계좌 이체</span>
+                                </button>
                                 <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200/80 dark:border-slate-700 text-xs font-bold">
                                     <button
                                         type="button"
@@ -14980,7 +15049,8 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                             }, 80);
                         }}
                         onRunAction={(actionKey) => {
-                            if (actionKey === 'payday') setIsPaydayModalOpen(true);
+                            if (actionKey === 'transfer') setIsTransferModalOpen(true);
+                            else if (actionKey === 'payday') setIsPaydayModalOpen(true);
                             else if (actionKey === 'screenshot') setIsScreenshotModalOpen(true);
                             else if (actionKey === 'export') saveToPDF();
                             else if (actionKey === 'dataManage') setIsDataManageModalOpen(true);
@@ -14991,6 +15061,17 @@ const AiBriefingExportModal = lazy(() => import('./components/AiBriefingExportMo
                             else if (actionKey === 'onboarding') setIsQuickOnboardingOpen(true);
                         }}
                     />
+                    {isTransferModalOpen && (
+                        <Suspense fallback={null}>
+                            <AccountTransferModal
+                                isOpen={isTransferModalOpen}
+                                onClose={() => setIsTransferModalOpen(false)}
+                                appData={appData}
+                                setAppData={setAppData}
+                                addToast={addToast}
+                            />
+                        </Suspense>
+                    )}
                     {window.ScreenshotImportModal && <window.ScreenshotImportModal 
                         isOpen={isScreenshotModalOpen} 
                         onClose={() => setIsScreenshotModalOpen(false)} 
