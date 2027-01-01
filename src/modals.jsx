@@ -324,6 +324,9 @@ window.EncryptionModal = ({ isOpen, onSelect }) => {
                                 <span className="text-xs bg-blue-500 text-white px-2 py-0.5 rounded-full">Secure</span>
                             </div>
                             <p className="text-sm text-gray-600 dark:text-gray-300">사용자가 입력한 비밀번호로 직접 암호화 키를 생성합니다. 서버에는 비밀번호가 저장되지 않아 개발자도 절대 데이터를 열어볼 수 없지만, 분실 시 복구가 불가능합니다.</p>
+                            <p className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 rounded-lg px-2.5 py-1.5">
+                                ※ 보안 모드(종단간 암호화) 사용 시 DB가 암호문으로 저장되므로 Gemini MCP 외부 연동 조회는 지원되지 않습니다.
+                            </p>
                         </button>
                         <button onClick={() => onSelect('normal')} className="w-full text-left p-5 border-2 border-gray-200 dark:border-gray-700 rounded-xl hover:border-gray-300 dark:hover:border-gray-600 transition-all">
                             <div className="flex justify-between items-center mb-1">
