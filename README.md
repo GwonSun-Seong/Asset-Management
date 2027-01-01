@@ -4,7 +4,7 @@
 
 **개인 순자산 통합 관리 · 실시간 주식/ETF & 공공데이터 연동 · 시나리오 시뮬레이터 · Remote MCP 서버**
 
-[![Version](https://img.shields.io/badge/version-2.8.7-3182F6?style=flat-square)](https://github.com/GwonSun-Seong/Asset-Management)
+[![Version](https://img.shields.io/badge/version-2.8.8-3182F6?style=flat-square)](https://github.com/GwonSun-Seong/Asset-Management)
 [![React](https://img.shields.io/badge/React-18.3-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 [![Vite](https://img.shields.io/badge/Vite-5.4-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vitejs.dev/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4_PostCSS-38B2AC?style=flat-square&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
@@ -87,12 +87,10 @@ Cloudflare Pages Functions 위에 **OAuth 2.1 + PKCE(`S256`)** 인증을 적용�
   - `/.well-known/oauth-protected-resource` (및 `/mcp` 하위 경로)
   - `/.well-known/oauth-authorization-server`
   - `/oauth/register` (Dynamic Client Registration), `/oauth/authorize`, `/oauth/callback`, `/oauth/token`
-- **제공 MCP Tools (5종 · 모두 Read-Only)**:
-  1. `get_portfolio_summary` — 순자산, 총자산/부채, 월 고정수입·지출, 8대 섹터 비중, 계좌별 잔액·꼬리표 요약
-  2. `get_stock_holdings` — 계좌별 보유 주식·ETF(수량, 평단가, 현재가, 평가액, 수익률, 비중, 자산군 필터링)
-  3. `get_asset_history` — 과거 순자산 스냅샷 추이, 역대 최고점, 기간 대비 증감액
-  4. `get_tax_preview` — 연말정산 미리보기 저장 공제 항목 및 급여 정보
-  5. `get_memos` — 투자 원칙 및 메모 목록·본문
+- **제공 MCP Tools (3종 통합 · 모두 Read-Only)**:
+  1. `get_portfolio_briefing` — 웹 AI 브리핑과 동급의 통합 마크다운을 단 1회 호출로 반환 (핵심 요약·할부 반영 실저축여력, 계좌별 예수금/월납입/꼬리표 `[용처]`·`[유입예정]` 분리, 대출 상환조건, 보유 종목·달러 환노출·당일 등락률, 고정지출/할부/예정 이벤트, 8대 섹터 리밸런싱 괴리, 히스토리 MDD·장기 압축 추이; `sections`/`stock_category` 선택 필터 지원)
+  2. `get_tax_preview` — 2026 연말정산 미리보기 저장값 중 0원/미입력 필드를 제외한 유효 항목만 4줄 압축 조회
+  3. `get_memos` — 투자 원칙 및 메모 목록·본문 조회
 - **보안 경계**:
   - Supabase **Service Role Key를 사용하지 않고**, 사용자의 OAuth Access Token으로 **Supabase RLS 정책을 그대로 통과**하며 `GET` 조회만 허용(`POST/PATCH/DELETE` 불가).
   - **보안 강화 모드(사용자 비밀번호 E2EE)** 사용 계정은 서버가 복호화 키를 보유하지 않으므로 MCP 조회가 의도적으로 차단됩니다(앱 내 암호화 설정 모달에 명시).
@@ -229,7 +227,7 @@ Asset-Management/
 │   ├── projection.worker.js                   # 50년 자산 시뮬레이션 Web Worker
 │   ├── index.css / main.jsx                   # Tailwind 진입점 & React 마운트
 ├── index.html
-├── package.json                               # v2.8.7
+├── package.json                               # v2.8.8
 ├── tailwind.config.js / postcss.config.js
 └── vite.config.js                             # 환경변수 주입 · 청크 분할 · 로컬 public-api 미들웨어
 ```
