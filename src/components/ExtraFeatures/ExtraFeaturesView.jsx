@@ -9,6 +9,7 @@ const FxSensitivityDashboard = lazy(() => import('./FxSensitivityDashboard'));
 const ReverseGoalSolver = lazy(() => import('./ReverseGoalSolver'));
 const HousingCompareCalculator = lazy(() => import('./HousingCompareCalculator'));
 const BlindChartGame = lazy(() => import('./BlindChartGame'));
+const PublicMarketHub = lazy(() => import('./PublicMarketHub'));
 
 // 추가 기능 카탈로그 정의 (버튼 형태로 나열)
 const FEATURE_CATALOG = [
@@ -91,6 +92,16 @@ const FEATURE_CATALOG = [
         isAvailable: true,
         summary: '보증금 기회비용·대출이자·취득세·집값 상승률 반영 손익분기 계산',
         detail: '동일한 초기 자본을 기준으로 전세, 월세, 매매 중 N년 거주 시 실질 주거비용이 가장 적은 선택과 매매 손익분기 상승률을 계산합니다.'
+    },
+    {
+        id: 'public-market-hub',
+        name: '청약홈 분양 공고',
+        icon: '🏢',
+        category: '청약일정',
+        tag: 'NEW',
+        isAvailable: true,
+        summary: '한국부동산원 아파트 입주자모집공고 일정 및 공급 규모 실시간 조회',
+        detail: '공공데이터포털 한국부동산원 청약홈 API로 지역별 최신 APT 분양 일정, 접수일, 당첨자 발표일을 조회합니다.'
     },
     {
         id: 'blind-chart-game',
@@ -236,7 +247,7 @@ export default function ExtraFeaturesView({
                                     {financeTools.length}개 도구
                                 </span>
                             </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2">
                                 {financeTools.map(f => renderFeatureCard(f, false))}
                             </div>
                         </div>
@@ -332,6 +343,9 @@ export default function ExtraFeaturesView({
                             addToast={addToast}
                             onUpdateAppDataField={onUpdateAppDataField}
                         />
+                    )}
+                    {activeFeature.id === 'public-market-hub' && (
+                        <PublicMarketHub />
                     )}
                     {activeFeature.id === 'blind-chart-game' && (
                         <BlindChartGame addToast={addToast} />

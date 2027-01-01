@@ -11,6 +11,32 @@ const SECTOR_LABELS = {
     loan: '대출(상환)'
 };
 
+function findBestCounterpartKey(tagLabel, selfKey, accounts, isIncoming) {
+    const clean = String(tagLabel || '').toLowerCase().replace(/[^a-z0-9가-힣\s]/g, ' ');
+    const tokens = clean.split(/\s+/).filter(t => t.length >= 2 && !['빚', '용도', '예정', '자금', '이체', '상환', '돈'].includes(t));
+    const candidates = accounts.filter(a => a.key !== selfKey && (isIncoming ? a.sector !== 'loan' : true));
+    if (candidates.length === 0) return isIncoming ? '__EXTERNAL_IN__' : '__EXTERNAL_OUT__';
+
+    let best = null;
+    let bestScore = 0;
+    candidates.forEach(acc => {
+        const nameLower = String(acc.name || '').toLowerCase();
+        let score = 0;
+        tokens.forEach(tok => {
+            if (nameLower.includes(tok)) score += tok.length * 3;
+        });
+        if (!isIncoming && /대출|빚|상환/.test(tagLabel) && acc.sector === 'loan') score += 4;
+        if (/증권|주식|투자|연금|isa/i.test(tagLabel) && (acc.sector === 'investment' || acc.sector === 'pension')) score += 3;
+        if (score > bestScore) {
+            bestScore = score;
+            best = acc;
+        }
+    });
+
+    if (best) return best.key;
+    return isIncoming ? '__EXTERNAL_IN__' : candidates[0].key;
+}
+
 export default function AccountTransferModal({
     isOpen,
     onClose,
@@ -38,84 +64,109 @@ export default function AccountTransferModal({
                     amount,
                     baseAmount,
                     hasStocks,
-                    availableCash: hasStocks ? baseAmount : amount,
                     purposeTags: Array.isArray(item.purposeTags) ? item.purposeTags : []
                 });
             });
         });
         return list;
-    }, [appData?.assets]);
+    }, [appData]);
 
-    const sourceAccounts = useMemo(() => accounts.filter(a => a.sector !== 'loan'), [accounts]);
+    // 전 계좌의 꼬리표(allocate) · 유입표(incoming) 평탄화 목록
+    const allTags = useMemo(() => {
+        const rows = [];
+        accounts.forEach(acc => {
+            acc.purposeTags.forEach(tag => {
+                const amt = Number(tag?.amount) || 0;
+                if (!tag || amt <= 0) return;
+                const isIncoming = tag.type === 'incoming';
+                rows.push({
+                    uid: `${acc.key}::${tag.id || tag.label}`,
+                    tagId: tag.id,
+                    label: tag.label || '목적 자금',
+                    amount: amt,
+                    type: isIncoming ? 'incoming' : 'allocate',
+                    isIncoming,
+                    ownerAccount: acc
+                });
+            });
+        });
+        return rows;
+    }, [accounts]);
 
+    const [activeTab, setActiveTab] = useState('tags'); // 'tags' | 'manual'
+    const [counterpartMap, setCounterpartMap] = useState({});
+    const [removeTagAfter, setRemoveTagAfter] = useState(true);
+
+    // 직접 이체용 상태
     const [fromKey, setFromKey] = useState('');
     const [toKey, setToKey] = useState('');
-    const [transferAmount, setTransferAmount] = useState('');
-    const [fromTagIdx, setFromTagIdx] = useState('');
-    const [toTagIdx, setToTagIdx] = useState('');
+    const [amountInput, setAmountInput] = useState('');
 
     useEffect(() => {
         if (!isOpen) return;
-        const defaultFrom = (initialFromKey && sourceAccounts.some(a => a.key === initialFromKey))
+        setActiveTab(allTags.length > 0 ? 'tags' : 'manual');
+        setRemoveTagAfter(true);
+
+        // 각 꼬리표/유입표에 대해 가장 유사한 상대 계좌 자동 추천
+        const nextMap = {};
+        allTags.forEach(row => {
+            nextMap[row.uid] = findBestCounterpartKey(row.label, row.ownerAccount.key, accounts, row.isIncoming);
+        });
+        setCounterpartMap(nextMap);
+
+        const nonLoans = accounts.filter(a => a.sector !== 'loan');
+        const defaultFrom = initialFromKey && accounts.some(a => a.key === initialFromKey)
             ? initialFromKey
-            : (sourceAccounts[0]?.key || '');
+            : (nonLoans[0]?.key || accounts[0]?.key || '');
         const defaultTo = accounts.find(a => a.key !== defaultFrom)?.key || '';
         setFromKey(defaultFrom);
         setToKey(defaultTo);
-        setTransferAmount('');
-        setFromTagIdx('');
-        setToTagIdx('');
-    }, [isOpen, initialFromKey, sourceAccounts.length]);
+        setAmountInput('');
+    }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    if (!isOpen) return null;
-
-    const fromAcc = accounts.find(a => a.key === fromKey) || null;
-    const toAcc = accounts.find(a => a.key === toKey) || null;
-    const amtNum = Math.max(0, Number(transferAmount) || 0);
-    const isLoanRepay = toAcc?.sector === 'loan';
-    const isSameAccount = Boolean(fromKey && toKey && fromKey === toKey);
-    const exceedsAvailable = fromAcc ? amtNum > fromAcc.availableCash + 0.0001 : false;
-    const canSubmit = Boolean(fromAcc && toAcc && !isSameAccount && amtNum > 0);
-
-    const handleSwap = () => {
-        if (!fromAcc || !toAcc || toAcc.sector === 'loan') return;
-        setFromKey(toAcc.key);
-        setToKey(fromAcc.key);
-        setFromTagIdx('');
-        setToTagIdx('');
-    };
-
-    const handleSubmit = () => {
-        if (!canSubmit) return;
-        const roundedAmt = Math.round(amtNum * 100) / 100;
+    // 핵심 이체 실행기 (단일 setAppData 호출 → Ctrl+Z 1회 원복 보장)
+    const runTransfer = ({ srcAcc, dstAcc, amount, removeTagInfo = null, customSummary = '' }) => {
+        const amt = Math.round((Number(amount) || 0) * 100) / 100;
+        if (amt <= 0) return;
 
         setAppData(prev => {
-            const nextAssets = JSON.parse(JSON.stringify(prev.assets || {}));
-            const src = nextAssets[fromAcc.sector]?.[fromAcc.idx];
-            const dst = nextAssets[toAcc.sector]?.[toAcc.idx];
-            if (!src || !dst) return prev;
+            if (!prev?.assets) return prev;
+            const nextAssets = {};
+            Object.keys(prev.assets).forEach(sk => {
+                nextAssets[sk] = Array.isArray(prev.assets[sk]) ? prev.assets[sk].map(item => ({ ...item })) : prev.assets[sk];
+            });
 
-            // 1. 출금 계좌 차감 (주식 연동 계좌면 예수금 baseAmount도 함께 차감)
-            src.amount = Math.max(0, Math.round(((Number(src.amount) || 0) - roundedAmt) * 100) / 100);
-            if (Array.isArray(src.linkedItems) && src.linkedItems.length > 0) {
-                src.baseAmount = Math.max(0, Math.round(((Number(src.baseAmount) || 0) - roundedAmt) * 100) / 100);
-            }
-            if (fromTagIdx !== '' && Array.isArray(src.purposeTags) && src.purposeTags[Number(fromTagIdx)]) {
-                const t = src.purposeTags[Number(fromTagIdx)];
-                t.amount = Math.max(0, Math.round(((Number(t.amount) || 0) - roundedAmt) * 100) / 100);
-            }
-
-            // 2. 입금 계좌 반영 (대출이면 원금 차감, 자산이면 증액 + 주식 연동 시 예수금 증액)
-            if (toAcc.sector === 'loan') {
-                dst.amount = Math.max(0, Math.round(((Number(dst.amount) || 0) - roundedAmt) * 100) / 100);
-            } else {
-                dst.amount = Math.round(((Number(dst.amount) || 0) + roundedAmt) * 100) / 100;
-                if (Array.isArray(dst.linkedItems) && dst.linkedItems.length > 0) {
-                    dst.baseAmount = Math.round(((Number(dst.baseAmount) || 0) + roundedAmt) * 100) / 100;
+            // 1. 출금 계좌 차감
+            if (srcAcc && nextAssets[srcAcc.sector]?.[srcAcc.idx]) {
+                const src = nextAssets[srcAcc.sector][srcAcc.idx];
+                src.amount = Math.max(0, Math.round(((Number(src.amount) || 0) - amt) * 100) / 100);
+                if (Array.isArray(src.linkedItems) && src.linkedItems.length > 0) {
+                    src.baseAmount = Math.max(0, Math.round(((Number(src.baseAmount) || 0) - amt) * 100) / 100);
                 }
-                if (toTagIdx !== '' && Array.isArray(dst.purposeTags) && dst.purposeTags[Number(toTagIdx)]) {
-                    const t = dst.purposeTags[Number(toTagIdx)];
-                    t.amount = Math.round(((Number(t.amount) || 0) + roundedAmt) * 100) / 100;
+            }
+
+            // 2. 입금 계좌 가산 (대출이면 원금 상환 차감)
+            if (dstAcc && nextAssets[dstAcc.sector]?.[dstAcc.idx]) {
+                const dst = nextAssets[dstAcc.sector][dstAcc.idx];
+                if (dstAcc.sector === 'loan') {
+                    dst.amount = Math.max(0, Math.round(((Number(dst.amount) || 0) - amt) * 100) / 100);
+                } else {
+                    dst.amount = Math.round(((Number(dst.amount) || 0) + amt) * 100) / 100;
+                    if (Array.isArray(dst.linkedItems) && dst.linkedItems.length > 0) {
+                        dst.baseAmount = Math.round(((Number(dst.baseAmount) || 0) + amt) * 100) / 100;
+                    }
+                }
+            }
+
+            // 3. 정산된 꼬리표/유입표 자동 삭제
+            if (removeTagInfo && removeTagAfter) {
+                const ownerList = nextAssets[removeTagInfo.sector];
+                if (ownerList?.[removeTagInfo.idx]) {
+                    const owner = ownerList[removeTagInfo.idx];
+                    const tags = Array.isArray(owner.purposeTags) ? owner.purposeTags : [];
+                    owner.purposeTags = tags.filter(t =>
+                        removeTagInfo.tagId ? t.id !== removeTagInfo.tagId : t.label !== removeTagInfo.label
+                    );
                 }
             }
 
@@ -123,227 +174,328 @@ export default function AccountTransferModal({
         });
 
         if (addToast) {
-            addToast(
-                isLoanRepay
-                    ? `[${fromAcc.name}] → [${toAcc.name}] ${roundedAmt.toLocaleString()}만원 대출 상환 반영 (Ctrl+Z로 취소 가능)`
-                    : `[${fromAcc.name}] → [${toAcc.name}] ${roundedAmt.toLocaleString()}만원 이체 완료 (Ctrl+Z로 취소 가능)`,
-                'success'
-            );
+            addToast(customSummary || `이체 완료 (${amt.toLocaleString()}만 · Ctrl+Z로 취소 가능)`, 'success');
         }
+    };
+
+    const handleExecuteTagRow = (row) => {
+        const counterpartKey = counterpartMap[row.uid];
+        const counterpartAcc = accounts.find(a => a.key === counterpartKey) || null;
+
+        let srcAcc = null;
+        let dstAcc = null;
+        let msg = '';
+
+        if (row.isIncoming) {
+            // 유입표: 상대 계좌(또는 외부) -> 현재 계좌
+            dstAcc = row.ownerAccount;
+            if (counterpartKey === '__EXTERNAL_IN__') {
+                srcAcc = null;
+                msg = `[${row.label}] 외부 유입 → ${dstAcc.name} +${row.amount.toLocaleString()}만 반영 (Ctrl+Z 취소)`;
+            } else {
+                srcAcc = counterpartAcc;
+                msg = `[${row.label}] ${srcAcc?.name || '출금'} → ${dstAcc.name} ${row.amount.toLocaleString()}만 이체 완료`;
+            }
+        } else {
+            // 꼬리표(용처): 현재 계좌 -> 상대 계좌(또는 대출 상환 / 외부 지출)
+            srcAcc = row.ownerAccount;
+            if (counterpartKey === '__EXTERNAL_OUT__') {
+                dstAcc = null;
+                msg = `[${row.label}] ${srcAcc.name}에서 외부 지출 -${row.amount.toLocaleString()}만 반영 (Ctrl+Z 취소)`;
+            } else {
+                dstAcc = counterpartAcc;
+                const actionWord = dstAcc?.sector === 'loan' ? '원금 상환' : '이체';
+                msg = `[${row.label}] ${srcAcc.name} → ${dstAcc?.name || '입금'} ${row.amount.toLocaleString()}만 ${actionWord} 완료`;
+            }
+        }
+
+        runTransfer({
+            srcAcc,
+            dstAcc,
+            amount: row.amount,
+            removeTagInfo: {
+                sector: row.ownerAccount.sector,
+                idx: row.ownerAccount.idx,
+                tagId: row.tagId,
+                label: row.label
+            },
+            customSummary: msg
+        });
+    };
+
+    const fromAcc = useMemo(() => accounts.find(a => a.key === fromKey) || null, [accounts, fromKey]);
+    const toAcc = useMemo(() => accounts.find(a => a.key === toKey) || null, [accounts, toKey]);
+    const transferAmt = Math.max(0, Number(amountInput) || 0);
+    const canManualTransfer = Boolean(fromAcc && toAcc && fromAcc.key !== toAcc.key && transferAmt > 0);
+
+    const handleManualExecute = () => {
+        if (!canManualTransfer) return;
+        const actionWord = toAcc.sector === 'loan' ? '대출 원금 상환' : '이체';
+        runTransfer({
+            srcAcc: fromAcc,
+            dstAcc: toAcc,
+            amount: transferAmt,
+            customSummary: `${fromAcc.name} → ${toAcc.name} ${transferAmt.toLocaleString()}만 ${actionWord} 완료 (Ctrl+Z 취소)`
+        });
         onClose();
     };
 
-    const afterFromAmt = fromAcc ? Math.max(0, Math.round((fromAcc.amount - amtNum) * 100) / 100) : 0;
-    const afterToAmt = toAcc
-        ? (isLoanRepay
-            ? Math.max(0, Math.round((toAcc.amount - amtNum) * 100) / 100)
-            : Math.round((toAcc.amount + amtNum) * 100) / 100)
-        : 0;
+    if (!isOpen) return null;
 
     return (
         <div
-            className="fixed inset-0 z-[10000] flex items-center justify-center p-3 sm:p-4 bg-slate-950/55 backdrop-blur-[2px] animate-in fade-in duration-150"
-            onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+            className="fixed inset-0 z-[120] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150"
+            onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
         >
-            <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
                 {/* 헤더 */}
-                <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
                     <div>
-                        <h3 className="text-sm font-black text-slate-900 dark:text-white">계좌 간 원클릭 이체</h3>
-                        <p className="text-[11px] text-slate-400 mt-0.5">출금·입금(또는 대출 상환)을 한 번에 반영합니다. Ctrl+Z로 즉시 되돌릴 수 있습니다.</p>
+                        <h2 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                            <span>⇄</span>
+                            <span>계좌 이체 · 꼬리표 원클릭 정산</span>
+                        </h2>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                            등록된 꼬리표·유입표를 원클릭으로 실제 이체(또는 대출 상환)하고 꼬리표까지 한 번에 정리합니다.
+                        </p>
                     </div>
                     <button
                         type="button"
                         onClick={onClose}
                         className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                     >
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.2" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+                        ✕
                     </button>
+                </div>
+
+                {/* 탭 전환 */}
+                <div className="px-5 pt-3 flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-bold">
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('tags')}
+                            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                                activeTab === 'tags'
+                                    ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-2xs'
+                                    : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                        >
+                            <span>🏷️</span>
+                            <span>꼬리표 · 유입표 원클릭 ({allTags.length})</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setActiveTab('manual')}
+                            className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                                activeTab === 'manual'
+                                    ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-2xs'
+                                    : 'text-slate-500 dark:text-slate-400'
+                            }`}
+                        >
+                            <span>⇄</span>
+                            <span>직접 계좌 지정</span>
+                        </button>
+                    </div>
+
+                    {activeTab === 'tags' && allTags.length > 0 && (
+                        <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer select-none">
+                            <input
+                                type="checkbox"
+                                checked={removeTagAfter}
+                                onChange={(e) => setRemoveTagAfter(e.target.checked)}
+                                className="rounded border-slate-300 text-blue-600"
+                            />
+                            <span>이체 후 꼬리표 자동 삭제</span>
+                        </label>
+                    )}
                 </div>
 
                 {/* 본문 */}
-                <div className="p-5 space-y-4">
-                    {/* 출금 -> 입금 계좌 선택 */}
-                    <div className="grid grid-cols-1 sm:grid-cols-11 gap-2 items-end">
-                        <div className="sm:col-span-5 space-y-1">
-                            <label className="text-[10px] font-bold text-slate-400">출금 계좌</label>
-                            <select
-                                value={fromKey}
-                                onChange={(e) => { setFromKey(e.target.value); setFromTagIdx(''); }}
-                                className="w-full px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-blue-500"
-                            >
-                                {sourceAccounts.map(acc => (
-                                    <option key={acc.key} value={acc.key}>
-                                        [{acc.sectorLabel}] {acc.name} ({acc.availableCash.toLocaleString()}만)
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-
-                        <div className="sm:col-span-1 flex justify-center pb-0.5">
-                            <button
-                                type="button"
-                                onClick={handleSwap}
-                                disabled={!toAcc || toAcc.sector === 'loan'}
-                                title="출금/입금 계좌 맞바꾸기"
-                                className="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-500 hover:text-blue-600 disabled:opacity-30 flex items-center justify-center transition-colors cursor-pointer"
-                            >
-                                ⇄
-                            </button>
-                        </div>
-
-                        <div className="sm:col-span-5 space-y-1">
-                            <label className="text-[10px] font-bold text-slate-400">입금 계좌 (대출 선택 시 원금 상환)</label>
-                            <select
-                                value={toKey}
-                                onChange={(e) => { setToKey(e.target.value); setToTagIdx(''); }}
-                                className="w-full px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white outline-none focus:border-blue-500"
-                            >
-                                {accounts.map(acc => (
-                                    <option key={acc.key} value={acc.key}>
-                                        [{acc.sectorLabel}] {acc.name} ({acc.amount.toLocaleString()}만)
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-                    </div>
-
-                    {/* 이체 금액 입력 + 빠른 증액 버튼 */}
-                    <div className="space-y-1.5">
-                        <div className="flex items-center justify-between">
-                            <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">이체 금액 (만원)</label>
-                            {fromAcc && (
-                                <span className="text-[10px] font-mono text-slate-400">
-                                    {fromAcc.hasStocks ? '출금 가능 예수금' : '현재 잔액'}: <strong className="text-slate-700 dark:text-slate-200">{fromAcc.availableCash.toLocaleString()}만</strong>
-                                </span>
-                            )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <input
-                                type="number"
-                                min="0"
-                                step="0.1"
-                                autoFocus
-                                value={transferAmount}
-                                onChange={(e) => setTransferAmount(e.target.value)}
-                                onKeyDown={(e) => { if (e.key === 'Enter' && canSubmit) handleSubmit(); }}
-                                placeholder="0"
-                                className="flex-1 px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-base font-black text-right text-slate-900 dark:text-white tabular-nums outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
-                            />
-                            <span className="text-xs font-bold text-slate-400">만원</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                            {[10, 50, 100, 500].map(add => (
-                                <button
-                                    key={add}
-                                    type="button"
-                                    onClick={() => setTransferAmount(prev => String((Number(prev) || 0) + add))}
-                                    className="px-2 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums cursor-pointer"
-                                >
-                                    +{add}만
-                                </button>
-                            ))}
-                            {fromAcc && fromAcc.availableCash > 0 && (
+                <div className="p-5 overflow-y-auto flex-1 space-y-3">
+                    {activeTab === 'tags' ? (
+                        allTags.length === 0 ? (
+                            <div className="py-12 text-center space-y-2 bg-slate-50 dark:bg-slate-800/40 rounded-2xl border border-dashed border-slate-200 dark:border-slate-700">
+                                <div className="text-sm font-black text-slate-600 dark:text-slate-300">등록된 꼬리표 · 유입표가 없습니다</div>
+                                <p className="text-xs text-slate-400">
+                                    계좌 카드에서 꼬리표(용처)나 유입표를 추가하면 여기서 원클릭으로 이체할 수 있습니다.
+                                </p>
                                 <button
                                     type="button"
-                                    onClick={() => setTransferAmount(String(fromAcc.availableCash))}
-                                    className="px-2 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 text-[11px] font-bold text-blue-600 dark:text-blue-300 cursor-pointer"
+                                    onClick={() => setActiveTab('manual')}
+                                    className="mt-2 px-3.5 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold cursor-pointer"
                                 >
-                                    전액
+                                    직접 계좌 지정으로 이동 →
                                 </button>
-                            )}
-                        </div>
-                    </div>
+                            </div>
+                        ) : (
+                            <div className="space-y-2.5">
+                                {allTags.map(row => {
+                                    const selectedCp = counterpartMap[row.uid] || (row.isIncoming ? '__EXTERNAL_IN__' : '__EXTERNAL_OUT__');
+                                    const cpOptions = accounts.filter(a => a.key !== row.ownerAccount.key && (row.isIncoming ? a.sector !== 'loan' : true));
+                                    return (
+                                        <div
+                                            key={row.uid}
+                                            className={`p-3.5 rounded-2xl border transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                                                row.isIncoming
+                                                    ? 'bg-emerald-50/50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/60'
+                                                    : 'bg-slate-50/80 dark:bg-slate-800/50 border-slate-200/80 dark:border-slate-700/70'
+                                            }`}
+                                        >
+                                            <div className="space-y-1.5 flex-1 min-w-0">
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-black ${
+                                                        row.isIncoming
+                                                            ? 'bg-emerald-600 text-white'
+                                                            : 'bg-blue-600 text-white'
+                                                    }`}>
+                                                        {row.isIncoming ? '유입표 +' : '꼬리표'}
+                                                    </span>
+                                                    <span className="font-black text-sm text-slate-900 dark:text-white truncate">{row.label}</span>
+                                                    <span className="font-black text-sm text-blue-600 dark:text-blue-400 tabular-nums">
+                                                        {row.amount.toLocaleString()}만원
+                                                    </span>
+                                                </div>
 
-                    {/* 꼬리표 연동 옵션 (해당 계좌에 꼬리표가 있을 때만 표시) */}
-                    {((fromAcc?.purposeTags?.length || 0) > 0 || (toAcc && !isLoanRepay && (toAcc.purposeTags?.length || 0) > 0)) && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                            {fromAcc?.purposeTags?.length > 0 && (
-                                <div className="space-y-1">
-                                    <label className="text-[10px] font-bold text-slate-400">출금 꼬리표 연동 (선택)</label>
+                                                <div className="flex items-center gap-1.5 flex-wrap text-xs">
+                                                    {row.isIncoming ? (
+                                                        <>
+                                                            <select
+                                                                value={selectedCp}
+                                                                onChange={(e) => setCounterpartMap(prev => ({ ...prev, [row.uid]: e.target.value }))}
+                                                                className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100 max-w-[200px]"
+                                                            >
+                                                                <option value="__EXTERNAL_IN__">외부 유입 (잔액만 +증가)</option>
+                                                                {cpOptions.map(acc => (
+                                                                    <option key={acc.key} value={acc.key}>
+                                                                        [{acc.sectorLabel}] {acc.name} ({acc.amount.toLocaleString()}만)
+                                                                    </option>
+                                                                ))}
+                                                            </select>
+                                                            <span className="font-black text-emerald-600">→</span>
+                                                            <span className="font-bold text-slate-800 dark:text-slate-200 px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800">
+                                                                {row.ownerAccount.name}
+                                                            </span>
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <span className="font-bold text-slate-800 dark:text-slate-200 px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+                                                                {row.ownerAccount.name}
+                                                            </span>
+                                                            <span className="font-black text-blue-600">→</span>
+                                                            <select
+                                                                value={selectedCp}
+                                                                onChange={(e) => setCounterpartMap(prev => ({ ...prev, [row.uid]: e.target.value }))}
+                                                                className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-800 dark:text-slate-100 max-w-[210px]"
+                                                            >
+                                                                {cpOptions.map(acc => (
+                                                                    <option key={acc.key} value={acc.key}>
+                                                                        [{acc.sectorLabel}] {acc.name} ({acc.amount.toLocaleString()}만)
+                                                                    </option>
+                                                                ))}
+                                                                <option value="__EXTERNAL_OUT__">외부 지출 (잔액만 -차감)</option>
+                                                            </select>
+                                                        </>
+                                                    )}
+                                                </div>
+                                            </div>
+
+                                            <button
+                                                type="button"
+                                                onClick={() => handleExecuteTagRow(row)}
+                                                className={`px-4 py-2 rounded-xl text-xs font-black text-white shadow-xs transition-all active:scale-95 cursor-pointer shrink-0 ${
+                                                    row.isIncoming
+                                                        ? 'bg-emerald-600 hover:bg-emerald-700'
+                                                        : 'bg-blue-600 hover:bg-blue-700'
+                                                }`}
+                                            >
+                                                원클릭 이체
+                                            </button>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )
+                    ) : (
+                        <div className="space-y-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">출금 계좌</label>
                                     <select
-                                        value={fromTagIdx}
-                                        onChange={(e) => setFromTagIdx(e.target.value)}
-                                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                                        value={fromKey}
+                                        onChange={(e) => setFromKey(e.target.value)}
+                                        className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
                                     >
-                                        <option value="">꼬리표 변경 안 함</option>
-                                        {fromAcc.purposeTags.map((t, i) => (
-                                            <option key={i} value={i}>{t.label} ({Number(t.amount || 0).toLocaleString()}만)</option>
+                                        {accounts.filter(a => a.sector !== 'loan').map(acc => (
+                                            <option key={acc.key} value={acc.key}>
+                                                [{acc.sectorLabel}] {acc.name} ({acc.amount.toLocaleString()}만)
+                                            </option>
                                         ))}
                                     </select>
                                 </div>
-                            )}
-                            {toAcc && !isLoanRepay && toAcc.purposeTags?.length > 0 && (
-                                <div className="space-y-1">
-                                    <label className="text-[10px] font-bold text-slate-400">입금 꼬리표 연동 (선택)</label>
+                                <div>
+                                    <label className="block text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">입금 계좌 (대출 선택 시 상환)</label>
                                     <select
-                                        value={toTagIdx}
-                                        onChange={(e) => setToTagIdx(e.target.value)}
-                                        className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                                        value={toKey}
+                                        onChange={(e) => setToKey(e.target.value)}
+                                        className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white"
                                     >
-                                        <option value="">꼬리표 변경 안 함</option>
-                                        {toAcc.purposeTags.map((t, i) => (
-                                            <option key={i} value={i}>{t.label} ({Number(t.amount || 0).toLocaleString()}만)</option>
+                                        {accounts.filter(a => a.key !== fromKey).map(acc => (
+                                            <option key={acc.key} value={acc.key}>
+                                                [{acc.sectorLabel}] {acc.name} ({acc.amount.toLocaleString()}만)
+                                            </option>
                                         ))}
                                     </select>
                                 </div>
-                            )}
-                        </div>
-                    )}
+                            </div>
 
-                    {/* 실시간 Before -> After 미리보기 */}
-                    {fromAcc && toAcc && !isSameAccount && amtNum > 0 && (
-                        <div className={`p-3 rounded-xl border text-xs space-y-1.5 ${
-                            exceedsAvailable
-                                ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800'
-                                : 'bg-slate-50/80 dark:bg-slate-800/50 border-slate-200/80 dark:border-slate-700/80'
-                        }`}>
-                            <div className="flex items-center justify-between tabular-nums">
-                                <span className="font-bold text-slate-600 dark:text-slate-300 truncate">{fromAcc.name}</span>
-                                <span className="font-mono">
-                                    <span className="text-slate-400">{fromAcc.amount.toLocaleString()}만</span>
-                                    <span className="mx-1.5 text-slate-300">→</span>
-                                    <strong className="text-rose-600 dark:text-rose-400">{afterFromAmt.toLocaleString()}만</strong>
-                                </span>
-                            </div>
-                            <div className="flex items-center justify-between tabular-nums">
-                                <span className="font-bold text-slate-600 dark:text-slate-300 truncate">{toAcc.name} {isLoanRepay ? '(원금 차감)' : ''}</span>
-                                <span className="font-mono">
-                                    <span className="text-slate-400">{toAcc.amount.toLocaleString()}만</span>
-                                    <span className="mx-1.5 text-slate-300">→</span>
-                                    <strong className="text-emerald-600 dark:text-emerald-400">{afterToAmt.toLocaleString()}만</strong>
-                                </span>
-                            </div>
-                            {exceedsAvailable && (
-                                <div className="text-[10px] font-bold text-amber-700 dark:text-amber-300 pt-1">
-                                    주의: 출금 가능 금액({fromAcc.availableCash.toLocaleString()}만)을 초과하여 0원으로 하한 처리됩니다.
+                            <div>
+                                <div className="flex items-center justify-between mb-1">
+                                    <label className="text-xs font-bold text-slate-500 dark:text-slate-400">이체 금액 (만원)</label>
+                                    <div className="flex items-center gap-1">
+                                        {[10, 50, 100, 500].map(v => (
+                                            <button
+                                                key={v}
+                                                type="button"
+                                                onClick={() => setAmountInput(String((Number(amountInput) || 0) + v))}
+                                                className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:bg-blue-50 cursor-pointer"
+                                            >
+                                                +{v}만
+                                            </button>
+                                        ))}
+                                        {fromAcc && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setAmountInput(String(fromAcc.hasStocks ? fromAcc.baseAmount : fromAcc.amount))}
+                                                className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/50 text-[10px] font-black text-blue-600 dark:text-blue-400 cursor-pointer"
+                                            >
+                                                전액
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
-                            )}
+                                <input
+                                    type="number"
+                                    min="0"
+                                    step="any"
+                                    placeholder="이체할 금액 (만원)"
+                                    value={amountInput}
+                                    onChange={(e) => setAmountInput(e.target.value)}
+                                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-black text-slate-900 dark:text-white tabular-nums"
+                                />
+                            </div>
+
+                            <div className="flex justify-end">
+                                <button
+                                    type="button"
+                                    disabled={!canManualTransfer}
+                                    onClick={handleManualExecute}
+                                    className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white text-xs font-black shadow-sm cursor-pointer"
+                                >
+                                    {toAcc?.sector === 'loan' ? '대출 원금 상환 실행' : '이체 실행'}
+                                </button>
+                            </div>
                         </div>
                     )}
-
-                    {isSameAccount && (
-                        <div className="text-[11px] font-bold text-rose-500">출금 계좌와 입금 계좌가 동일합니다.</div>
-                    )}
-                </div>
-
-                {/* 푸터 */}
-                <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900 flex items-center justify-end gap-2">
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        className="px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 cursor-pointer"
-                    >
-                        취소
-                    </button>
-                    <button
-                        type="button"
-                        disabled={!canSubmit}
-                        onClick={handleSubmit}
-                        className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-black shadow-xs transition-colors cursor-pointer"
-                    >
-                        {isLoanRepay ? '대출 상환 반영' : '이체 반영'}
-                    </button>
                 </div>
             </div>
         </div>

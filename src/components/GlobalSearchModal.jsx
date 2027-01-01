@@ -83,6 +83,7 @@ const GlobalSearchModal = ({
             { id: 'tool:fx-sensitivity', title: '환율 민감도 분석', subtitle: '추가 기능 · 미국 직투·ETF 원/달러 스트레스 테스트', keywords: '환율 달러 환노출 환헤지 미국 etf 민감도', run: () => onOpenTool('fx-sensitivity') },
             { id: 'tool:reverse-goal-solver', title: '목표 달성 계산기', subtitle: '추가 기능 · 필요 월 저축액 vs 목표 수익률 역산', keywords: '목표달성 역산 목표금액 필요저축 필요수익률 계산기', run: () => onOpenTool('reverse-goal-solver') },
             { id: 'tool:housing-compare', title: '전세·월세·매매 비교기', subtitle: '추가 기능 · 보증금 기회비용·대출이자·취득세 손익분기 계산', keywords: '전세 월세 매매 대출 주담대 집값 부동산 주거 손익분기 계산기', run: () => onOpenTool('housing-compare') },
+            { id: 'tool:public-market-hub', title: '청약홈 분양 공고', subtitle: '추가 기능 · 한국부동산원 APT 분양 일정 및 공급 규모 조회', keywords: '청약홈 분양 아파트 모집공고 부동산 공공데이터', run: () => onOpenTool('public-market-hub') },
             { id: 'tool:blind-chart-game', title: '랜덤 차트 단타 서바이벌', subtitle: '추가 기능 · 30초 가상 랜덤 차트 매수·공매도 미니게임', keywords: '차트 랜덤 단타 서바이벌 게임 주식 공매도 숏 스캘핑', run: () => onOpenTool('blind-chart-game') },
             { id: 'tool:retirement-gacha', title: '노후 인생 가챠', subtitle: '추가 기능 · 65세 은퇴 라이프스타일 시뮬레이션', keywords: '노후 가챠 은퇴 슬롯 라이프스타일 게임', run: () => onOpenTool('retirement-gacha') },
             { id: 'tool:parking-game', title: '정밀 주차 게임', subtitle: '추가 기능 · 30초 미니게임', keywords: '주차 게임 미니게임 운전', run: () => onOpenTool('parking-game') }

@@ -6,6 +6,9 @@ import { createPortal } from 'react-dom';
  */
 
 export const MarketDetailModal = ({ isOpen, onClose, fxData, krData, usData, onRefresh, isLoading }) => {
+    const [goldData, setGoldData] = useState(null);
+    const [goldLoading, setGoldLoading] = useState(false);
+
     useEffect(() => {
         const handleKeyDown = (e) => {
             if (e.key === 'Escape') onClose();
@@ -15,6 +18,23 @@ export const MarketDetailModal = ({ isOpen, onClose, fxData, krData, usData, onR
         }
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [isOpen, onClose]);
+
+    // 모달 열릴 때 금융위원회 KRX 공식 금현물 시세 조회 (전일 종가 기준, 1회 로드)
+    useEffect(() => {
+        if (!isOpen || goldData) return;
+        let cancelled = false;
+        setGoldLoading(true);
+        fetch('/public-api?type=gold')
+            .then(r => (r.ok ? r.json() : null))
+            .then(data => {
+                if (!cancelled && data?.gold) setGoldData(data.gold);
+            })
+            .catch(() => {})
+            .finally(() => {
+                if (!cancelled) setGoldLoading(false);
+            });
+        return () => { cancelled = true; };
+    }, [isOpen, goldData]);
 
     if (!isOpen) return null;
 
@@ -136,6 +156,54 @@ export const MarketDetailModal = ({ isOpen, onClose, fxData, krData, usData, onR
                             </div>
                         </div>
                     </div>
+
+                    {/* Section 1-B: KRX 금현물 공식 시세 (금융위원회 공공데이터) */}
+                    {(goldLoading || goldData) && (
+                        <div className="bg-amber-50/50 dark:bg-amber-950/20 p-4 rounded-xl border border-amber-200/70 dark:border-amber-800/50">
+                            <div className="flex items-center justify-between mb-3">
+                                <h3 className="font-bold text-slate-800 dark:text-white flex items-center gap-2 text-xs sm:text-sm">
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-500 text-white text-[10px] font-mono font-black">GOLD</span>
+                                    <span>KRX 금현물 시세 (99.99%)</span>
+                                </h3>
+                                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                                    {goldData?.baseDate ? `기준: ${goldData.baseDate}` : '조회 중...'}
+                                </span>
+                            </div>
+                            {goldLoading && !goldData ? (
+                                <div className="text-xs text-slate-400 py-1">KRX 공식 금시세를 불러오는 중...</div>
+                            ) : goldData ? (
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                                    <div className="bg-white dark:bg-slate-900 p-3 rounded-lg border border-amber-200/60 dark:border-slate-700/70">
+                                        <span className="text-[11px] font-semibold text-slate-400 block mb-1">1g 종가</span>
+                                        <span className="text-base font-black font-mono text-slate-800 dark:text-white tabular-nums">
+                                            ₩{Number(goldData.pricePerGram || 0).toLocaleString()}
+                                        </span>
+                                    </div>
+                                    <div className="bg-white dark:bg-slate-900 p-3 rounded-lg border border-amber-200/60 dark:border-slate-700/70">
+                                        <span className="text-[11px] font-semibold text-slate-400 block mb-1">1돈 (3.75g)</span>
+                                        <span className="text-sm font-black font-mono text-amber-600 dark:text-amber-400 tabular-nums">
+                                            ₩{Number(goldData.pricePerDon || 0).toLocaleString()}
+                                        </span>
+                                    </div>
+                                    <div className="bg-white dark:bg-slate-900 p-3 rounded-lg border border-amber-200/60 dark:border-slate-700/70">
+                                        <span className="text-[11px] font-semibold text-slate-400 block mb-1">전일 대비</span>
+                                        <span className={`text-sm font-bold font-mono tabular-nums ${
+                                            goldData.diff > 0 ? 'text-rose-500 dark:text-rose-400' :
+                                            goldData.diff < 0 ? 'text-blue-500 dark:text-blue-400' : 'text-slate-600 dark:text-slate-300'
+                                        }`}>
+                                            {goldData.diff > 0 ? '▲' : goldData.diff < 0 ? '▼' : '―'} {Math.abs(goldData.diff || 0).toLocaleString()}원 ({goldData.changePct >= 0 ? '+' : ''}{Number(goldData.changePct || 0).toFixed(2)}%)
+                                        </span>
+                                    </div>
+                                    <div className="bg-white dark:bg-slate-900 p-3 rounded-lg border border-amber-200/60 dark:border-slate-700/70">
+                                        <span className="text-[11px] font-semibold text-slate-400 block mb-1">갱신 주기</span>
+                                        <span className="text-xs font-mono font-bold text-slate-600 dark:text-slate-300">
+                                            일 1회 (전일 종가)
+                                        </span>
+                                    </div>
+                                </div>
+                            ) : null}
+                        </div>
+                    )}
 
                     {/* Section 2: 국내 증시 장 운영 */}
                     <div className="bg-slate-50/80 dark:bg-slate-800/60 p-4 rounded-xl border border-slate-200/80 dark:border-slate-700">

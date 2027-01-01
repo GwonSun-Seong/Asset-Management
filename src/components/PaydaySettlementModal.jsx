@@ -66,6 +66,56 @@ export default function PaydaySettlementModal({
     const [autoSaveSnapshot, setAutoSaveSnapshot] = useState(true);
     const [showExpenseDetail, setShowExpenseDetail] = useState(false);
     const [confirmUndo, setConfirmUndo] = useState(false);
+    // 한국천문연구원 특일 정보(공휴일·대체공휴일) 기반 실제 입금 영업일
+    const [monthHolidays, setMonthHolidays] = useState([]);
+
+    useEffect(() => {
+        if (!isOpen || !selectedYm) return;
+        let cancelled = false;
+        const [yStr, mStr] = String(selectedYm).split('-');
+        if (!yStr || !mStr) return;
+        fetch(`/public-api?type=holidays&year=${yStr}&month=${mStr}`)
+            .then(r => (r.ok ? r.json() : null))
+            .then(data => {
+                if (!cancelled && Array.isArray(data?.holidays)) {
+                    setMonthHolidays(data.holidays);
+                }
+            })
+            .catch(() => {});
+        return () => { cancelled = true; };
+    }, [isOpen, selectedYm]);
+
+    const actualPaydayInfo = useMemo(() => {
+        const [y, m] = String(selectedYm || '').split('-').map(Number);
+        if (!y || !m) return null;
+        const lastDay = new Date(y, m, 0).getDate();
+        const targetDay = Math.min(salaryDay, lastDay);
+        const holidayMap = new Map(monthHolidays.map(h => [h.date, h.name]));
+        const dayNames = ['일', '월', '화', '수', '목', '금', '토'];
+
+        let d = new Date(y, m - 1, targetDay);
+        const reasons = [];
+        let shifted = 0;
+        while (shifted < 10) {
+            const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            const dow = d.getDay();
+            const hName = holidayMap.get(ds);
+            if (dow === 0 || dow === 6 || hName) {
+                if (shifted === 0) reasons.push(hName || (dow === 0 ? '일요일' : '토요일'));
+                d.setDate(d.getDate() - 1);
+                shifted++;
+            } else {
+                break;
+            }
+        }
+        return {
+            shifted,
+            actualMonth: d.getMonth() + 1,
+            actualDay: d.getDate(),
+            dowName: dayNames[d.getDay()],
+            reason: reasons[0] || ''
+        };
+    }, [selectedYm, salaryDay, monthHolidays]);
 
     const [savingsChecks, setSavingsChecks] = useState([]);
     const [loanChecks, setLoanChecks] = useState([]);
@@ -370,6 +420,14 @@ export default function PaydaySettlementModal({
                                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
                                     매월 {salaryDay}일
                                 </span>
+                                {actualPaydayInfo && actualPaydayInfo.shifted > 0 && (
+                                    <span
+                                        className="text-[10px] font-black px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/60"
+                                        title={`${salaryDay}일이 ${actualPaydayInfo.reason}이므로 직전 영업일(${actualPaydayInfo.actualMonth}/${actualPaydayInfo.actualDay}) 조기 입금`}
+                                    >
+                                        📅 실입금 {actualPaydayInfo.actualMonth}/{actualPaydayInfo.actualDay}({actualPaydayInfo.dowName}) · {actualPaydayInfo.reason}
+                                    </span>
+                                )}
                             </div>
                             <p className="text-[11px] text-slate-400 mt-0.5">
                                 실행된 저축·대출을 체크하면 각 계좌에 반영되고, 남은 금액은 월급통장에 합산됩니다.
