@@ -4,7 +4,7 @@
 
 **개인 순자산 통합 관리 · 실시간 주식/ETF & 공공데이터 연동 · 시나리오 시뮬레이터 · Remote MCP 서버**
 
-[![Version](https://img.shields.io/badge/version-2.8.4-3182F6?style=flat-square)](https://github.com/Gwon-99/AssetManagement)
+[![Version](https://img.shields.io/badge/version-2.8.7-3182F6?style=flat-square)](https://github.com/GwonSun-Seong/Asset-Management)
 [![React](https://img.shields.io/badge/React-18.3-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
 [![Vite](https://img.shields.io/badge/Vite-5.4-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vitejs.dev/)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4_PostCSS-38B2AC?style=flat-square&logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
@@ -52,7 +52,7 @@
 ### 2. 장기 자산 시뮬레이션 · 히스토리 분석
 - **Web Worker 기반 50년 장기 성장 시뮬레이터 (`projection.worker.js`)**:
   - 메인 스레드 차단 없이 연도별 순자산·섹터별 복리 추이, 스노우볼 구간 가속도, **통합 자산 & 멀티 시나리오 비교**, 생애 이벤트 타임라인 보드(`LifeEventTimelineBoard`) 및 목표 단계별 Diff 배지 제공.
-  - **고스트 레이싱(`AssetGhostRacing`)** & **FIRE 시계(`FireClockSimulator`)** 로 은퇴 시점·목표 달성 속도를 직관적으로 시각화.
+  - **FIRE 시계(`FireClockSimulator`)** 로 은퇴 시점·목표 달성 속도를 직관적으로 시각화.
 - **히스토리 정밀 분석 (`HistoryAnalyticsExtras`, `SnapshotDiffViewer`)**:
   - 차트 상시 드래그 구간 비교(Drag-to-Diff), 주요 시점 별표 핀 고정, 섹터 누적 영역 채우기, MDD(최대 낙폭) 추적, P85 월간 수익률 매트릭스.
 
@@ -166,7 +166,7 @@ flowchart LR
 ## 📁 디렉터리 구조
 
 ```text
-AssetManagement/
+Asset-Management/
 ├── functions/                                 # Cloudflare Pages Functions (Edge API)
 │   ├── _lib/
 │   │   └── mcpAuth.js                         # OAuth 2.1 PKCE · 토큰 서명 · 일반모드 복호화 유틸
@@ -211,7 +211,6 @@ AssetManagement/
 │   │   ├── AccountTransferModal.jsx           # 꼬리표 원클릭 정산 & 계좌 이체 모달
 │   │   ├── AiBriefingExportModal.jsx          # 통합 내보내기 (PDF & AI 마크다운 브리핑)
 │   │   ├── AnimatedNumber.jsx                 # KPI 카운트업 애니메이션
-│   │   ├── AssetGhostRacing.jsx               # 목표 대비 고스트 레이싱
 │   │   ├── AssetGrowthVariations.jsx          # 자산 성장/스노우볼 추세 차트
 │   │   ├── AssetSummaryCard.jsx               # 8대 섹터 요약 패널 & 비중 바
 │   │   ├── GlobalSearchModal.jsx              # Ctrl+K 통합 커맨드 검색
@@ -230,7 +229,7 @@ AssetManagement/
 │   ├── projection.worker.js                   # 50년 자산 시뮬레이션 Web Worker
 │   ├── index.css / main.jsx                   # Tailwind 진입점 & React 마운트
 ├── index.html
-├── package.json                               # v2.8.4
+├── package.json                               # v2.8.7
 ├── tailwind.config.js / postcss.config.js
 └── vite.config.js                             # 환경변수 주입 · 청크 분할 · 로컬 public-api 미들웨어
 ```
@@ -241,8 +240,8 @@ AssetManagement/
 
 ### 1. 설치 및 실행
 ```bash
-git clone https://github.com/Gwon-99/AssetManagement.git
-cd AssetManagement
+git clone https://github.com/GwonSun-Seong/Asset-Management.git
+cd Asset-Management
 npm install
 npm run dev       # 로컬 개발 서버 (http://localhost:5173)
 npm run build     # 프로덕션 빌드 (dist/)
@@ -268,12 +267,18 @@ npm run build     # 프로덕션 빌드 (dist/)
 
 ## 📝 주요 변경 이력 (Changelog)
 
-### `v2.8.4` (2027-01-01 · 최신 작업)
-- **청약홈 분양 공고 대폭 고도화 (`PublicMarketHub`)**: 최근 90일 전체 공고 조회, **월간 캘린더 뷰(접수기간 바·당첨자 발표일) & 목록 뷰** 전환, 전국 17개 시·도 + 전체 시/군/구 마스터 필터, ⭐ 즐겨찾기 지역 DB 동기화, 로컬 키 미설정 시 프리뷰 샘플 지원.
+### `v2.8.6` (2027-01-01 · 최신)
+- **청약홈 캘린더 UX 전면 고도화 (`PublicMarketHub`, `public-api.js`)**: 다일(N일) 접수기간 **연속 가로 바**, 한국천문연구원 **특일(공휴일) 달력 연동**, 시/도·시/군/구 **호버 `×` 숨기기 및 `↺ 원래대로` 원복**, 예정·접수중 기준 숫자 배지, D-Day·입주예정·주택유형·분양가상한제·특별공급/1·2순위/계약기간·문의처·홈페이지 상세 카드 확장.
+
+### `v2.8.5`
+- **커뮤니티 보안 강화 (`user_profiles` RLS & RPC)**: `user_profiles` 조회 정책을 본인·관리자(`public.is_admin()`) 전용으로 잠그고, 커뮤니티 작성자 닉네임·뱃지 조회를 공개 전용 RPC(`get_public_profiles`)로 전환.
+
+### `v2.8.4`
+- **청약홈 분양 공고 대폭 고도화 (`PublicMarketHub`)**: 최근 90일 전체 공고 조회, 전국 17개 시·도 + 전체 시/군/구 마스터 필터, ⭐ 즐겨찾기 지역 DB 동기화, 로컬 키 미설정 시 프리뷰 샘플 지원.
 - **월급날 공휴일 영업일 규칙 정밀화 (`PaydaySettlementModal`)**: 매월 1일 월급은 익영업일(`+1`), 2일~말일은 직전 영업일(`-1`)로 실제 입금일 자동 보정.
 - **KRX 금현물 시세 안정화 (`public-api.js`, `MarketTickerSlide`)**: 금융위원회 `/service/` 엔드포인트 수정 및 환율 모달 내 자연스러운 조건부 렌더링·동시 새로고침 적용.
 - **부가기능 레이아웃 통일 (`ExtraFeaturesView`)**: 금융 계산기 행과 미니게임 행을 동일한 10열 고정 폭(`준비중` 슬롯 포함)으로 정렬 및 불필요한 `HOT` 배지 제거.
-- **문서·버전 정합성 통일**: `package.json`, `index.html`, `README.md` 버전을 `2.8.4`로 일괄 현행화.
+- **커뮤니티 `author_email` 노출 제거 & 문서 현행화**: 비익명 게시글의 이메일 저장·노출 제거 및 `README.md` 전면 개편.
 
 ### `v2.8.3`
 - **공공데이터포털(`data.go.kr`) 보안 프록시 구축 (`functions/public-api.js`)**: 특일 공휴일, 청약홈 분양정보, KRX 금현물 시세를 Edge Cache와 함께 연동.

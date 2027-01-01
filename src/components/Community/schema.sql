@@ -54,8 +54,13 @@ CREATE INDEX IF NOT EXISTS idx_comments_post_id ON public.community_comments (po
 -- 🔄 좋아요 및 댓글 수 자동 집계 트리거 함수
 -- ==============================================================================
 CREATE OR REPLACE FUNCTION public.handle_community_like_count()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
 BEGIN
+    PERFORM set_config('app.allow_counter_update', 'on', true);
     IF (TG_OP = 'INSERT') THEN
         UPDATE public.community_posts
         SET like_count = like_count + 1
@@ -69,7 +74,7 @@ BEGIN
     END IF;
     RETURN NULL;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
 
 DROP TRIGGER IF EXISTS trigger_update_like_count ON public.community_post_likes;
 CREATE TRIGGER trigger_update_like_count
@@ -77,8 +82,13 @@ AFTER INSERT OR DELETE ON public.community_post_likes
 FOR EACH ROW EXECUTE FUNCTION public.handle_community_like_count();
 
 CREATE OR REPLACE FUNCTION public.handle_community_comment_count()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
 BEGIN
+    PERFORM set_config('app.allow_counter_update', 'on', true);
     IF (TG_OP = 'INSERT') THEN
         UPDATE public.community_posts
         SET comment_count = comment_count + 1
@@ -92,7 +102,7 @@ BEGIN
     END IF;
     RETURN NULL;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
 
 DROP TRIGGER IF EXISTS trigger_update_comment_count ON public.community_comments;
 CREATE TRIGGER trigger_update_comment_count
@@ -172,15 +182,58 @@ CREATE POLICY "Author or Admin can delete comments" ON public.community_comments
         )
     );
 
--- 4. 조회수 증가 RPC 함수
+-- 4. 조회수 증가 RPC 함수 (search_path 고정)
 CREATE OR REPLACE FUNCTION public.increment_post_views(target_post_id UUID)
-RETURNS void AS $$
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
 BEGIN
+    PERFORM set_config('app.allow_counter_update', 'on', true);
     UPDATE public.community_posts
     SET view_count = view_count + 1
     WHERE id = target_post_id;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
+
+-- 5. 일반 유저의 공지(is_notice) 사칭 및 카운터(view/like/comment_count) 직접 조작 차단 트리거
+CREATE OR REPLACE FUNCTION public.protect_community_post_fields()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    allow_counter boolean := current_setting('app.allow_counter_update', true) = 'on';
+BEGIN
+    IF (TG_OP = 'INSERT') THEN
+        IF NOT public.is_admin() THEN
+            NEW.is_notice := false;
+        END IF;
+        NEW.view_count := 0;
+        NEW.like_count := 0;
+        NEW.comment_count := 0;
+        RETURN NEW;
+    ELSIF (TG_OP = 'UPDATE') THEN
+        IF NOT public.is_admin() THEN
+            NEW.is_notice := OLD.is_notice;
+        END IF;
+        IF NOT allow_counter THEN
+            NEW.view_count := OLD.view_count;
+            NEW.like_count := OLD.like_count;
+            NEW.comment_count := OLD.comment_count;
+        END IF;
+        RETURN NEW;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trigger_protect_community_post_fields ON public.community_posts;
+CREATE TRIGGER trigger_protect_community_post_fields
+BEFORE INSERT OR UPDATE ON public.community_posts
+FOR EACH ROW EXECUTE FUNCTION public.protect_community_post_fields();
 
 -- ==============================================================================
 -- 📷 커뮤니티 이미지 스토리지 버킷 및 보안 RLS 설정 (Supabase Storage)
