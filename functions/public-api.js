@@ -108,6 +108,13 @@ async function handleCheongyak(params, encodedKey) {
 
     const items = rows.map(r => {
         const address = r.HSSPLY_ADRES || '';
+        const rawMoveIn = String(r.MVN_PREARNGE_YM || '').replace(/\D/g, '');
+        const moveInYm = rawMoveIn.length === 6 ? `${rawMoveIn.slice(0, 4)}.${rawMoveIn.slice(4, 6)}` : (r.MVN_PREARNGE_YM || '');
+        const rawHomepage = String(r.HMPG_ADRES || '').trim();
+        const homepageUrl = rawHomepage
+            ? (/^https?:\/\//i.test(rawHomepage) ? rawHomepage : `https://${rawHomepage}`)
+            : '';
+
         return {
             id: `${r.HOUSE_MANAGE_NO || ''}-${r.PBLANC_NO || ''}`,
             name: r.HOUSE_NM || '단지명 미상',
@@ -115,12 +122,23 @@ async function handleCheongyak(params, encodedKey) {
             subRegion: extractSubRegion(address),
             address,
             supplyCount: Number(r.TOT_SUPLY_HSHLDCO) || 0,
+            houseDetailType: r.HOUSE_DTL_SECD_NM || '',
+            rentType: r.RENT_SECD_NM || '',
+            priceCap: String(r.PARCPRC_ULS_AT || '').toUpperCase() === 'Y',
             announceDate: normalizeDateStr(r.RCRIT_PBLANC_DE),
+            specialStart: normalizeDateStr(r.SPSPLY_RCEPT_BGNDE),
+            specialEnd: normalizeDateStr(r.SPSPLY_RCEPT_ENDDE),
+            rank1Date: normalizeDateStr(r.GNRL_RNK1_CRSPAREA_RCPTDE),
+            rank2Date: normalizeDateStr(r.GNRL_RNK2_CRSPAREA_RCPTDE),
             applyStart: normalizeDateStr(r.RCEPT_BGNDE || r.GNRL_RNK1_CRSPAREA_RCPTDE),
             applyEnd: normalizeDateStr(r.RCEPT_ENDDE || r.GNRL_RNK1_ETC_AREA_RCPTDE),
             winnerDate: normalizeDateStr(r.PRZWNER_PRESNATN_DE),
-            moveInYm: r.MVN_PREARNGE_YM || '',
+            contractStart: normalizeDateStr(r.CNTRCT_CNCLS_BGNDE),
+            contractEnd: normalizeDateStr(r.CNTRCT_CNCLS_ENDDE),
+            moveInYm,
             builder: r.CNSTRCT_ENTRPS_NM || r.BSNS_MBY_NM || '',
+            tel: r.MDHS_TELNO || '',
+            homepageUrl,
             detailUrl: r.PBLANC_URL || 'https://www.applyhome.co.kr/'
         };
     });
