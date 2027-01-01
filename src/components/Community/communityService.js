@@ -73,27 +73,38 @@ async function fetchProfilesMap(supabase, userIds) {
 
     if (supabase && validIds.length > 0) {
         try {
-            // tier_label, tier_badge도 함께 조회 시도
-            const { data, error } = await supabase
-                .from('user_profiles')
-                .select('id, nickname, selected_badge, hide_tier_badge, nickname_updated_at, tier_label, tier_badge')
-                .in('id', validIds);
-            if (!error && data) {
-                data.forEach(p => {
+            // 1차: 공개 전용 RPC(get_public_profiles)로 이메일/관리자여부/숨긴등급 노출 없이 안전 조회
+            const { data: rpcData, error: rpcError } = await supabase.rpc('get_public_profiles', {
+                target_ids: validIds.slice(0, 100)
+            });
+
+            if (!rpcError && Array.isArray(rpcData)) {
+                rpcData.forEach(p => {
                     map[p.id] = { ...(map[p.id] || {}), ...p };
                 });
                 saveLocalProfiles(map);
-            } else if (error) {
-                // 컬럼이 아직 없는 경우 기본 컬럼으로 안전 폴백
-                const fallback = await supabase
+            } else {
+                // RPC 미배포 구버전 DB 환경 폴백
+                const { data, error } = await supabase
                     .from('user_profiles')
-                    .select('id, nickname, selected_badge, hide_tier_badge, nickname_updated_at')
+                    .select('id, nickname, selected_badge, hide_tier_badge, nickname_updated_at, tier_label, tier_badge')
                     .in('id', validIds);
-                if (fallback.data) {
-                    fallback.data.forEach(p => {
+                if (!error && data) {
+                    data.forEach(p => {
                         map[p.id] = { ...(map[p.id] || {}), ...p };
                     });
                     saveLocalProfiles(map);
+                } else if (error) {
+                    const fallback = await supabase
+                        .from('user_profiles')
+                        .select('id, nickname, selected_badge, hide_tier_badge, nickname_updated_at')
+                        .in('id', validIds);
+                    if (fallback.data) {
+                        fallback.data.forEach(p => {
+                            map[p.id] = { ...(map[p.id] || {}), ...p };
+                        });
+                        saveLocalProfiles(map);
+                    }
                 }
             }
         } catch (e) {

@@ -242,12 +242,54 @@ ADD COLUMN IF NOT EXISTS hide_tier_badge BOOLEAN DEFAULT false,
 ADD COLUMN IF NOT EXISTS tier_label VARCHAR(50),
 ADD COLUMN IF NOT EXISTS tier_badge VARCHAR(20);
 
--- 2. 커뮤니티 작성자 공개 프로필(닉네임, 뱃지) 조회 정책
--- 피드에서 모든 사용자의 게시글/댓글 작성자 닉네임 및 뱃지를 조회할 수 있어야 실시간 소급적용 가능
+-- 2. 관리자 판별 헬퍼 (user_profiles RLS 무한 재귀 방지)
+CREATE OR REPLACE FUNCTION public.is_admin()
+RETURNS boolean
+LANGUAGE sql
+SECURITY DEFINER
+STABLE
+SET search_path = public
+AS $$
+    SELECT COALESCE(
+        (SELECT is_admin FROM public.user_profiles WHERE id = auth.uid()),
+        false
+    );
+$$;
+
+-- 3. 커뮤니티 공개 프로필 전용 RPC (이메일·관리자여부·숨긴등급 원천 차단)
+CREATE OR REPLACE FUNCTION public.get_public_profiles(target_ids uuid[])
+RETURNS TABLE (
+    id uuid,
+    nickname varchar,
+    selected_badge varchar,
+    hide_tier_badge boolean,
+    tier_label varchar,
+    tier_badge varchar
+)
+LANGUAGE sql
+SECURITY DEFINER
+STABLE
+SET search_path = public
+AS $$
+    SELECT
+        up.id,
+        up.nickname,
+        up.selected_badge,
+        up.hide_tier_badge,
+        CASE WHEN COALESCE(up.hide_tier_badge, false) THEN NULL ELSE up.tier_label END AS tier_label,
+        CASE WHEN COALESCE(up.hide_tier_badge, false) THEN NULL ELSE up.tier_badge END AS tier_badge
+    FROM public.user_profiles up
+    WHERE up.id = ANY(target_ids[1:100]);
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_public_profiles(uuid[]) TO anon, authenticated;
+
+-- 4. user_profiles 조회 정책 잠금: 본인 또는 관리자만 전체 컬럼 조회 가능
 DROP POLICY IF EXISTS "Anyone can view user public profiles" ON public.user_profiles;
-CREATE POLICY "Anyone can view user public profiles"
+DROP POLICY IF EXISTS "Self or Admin can view user profiles" ON public.user_profiles;
+CREATE POLICY "Self or Admin can view user profiles"
 ON public.user_profiles FOR SELECT
-USING (true);
+USING (auth.uid() = id OR public.is_admin());
 
 -- ==============================================================================
 -- 🔒 게시글 공개 범위(나만보기/팔로워/모두보기) 및 수정됨(is_edited) 마이그레이션
